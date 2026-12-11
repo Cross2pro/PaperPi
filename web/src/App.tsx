@@ -5,6 +5,7 @@ import {
   ChevronDown,
   FolderOpen,
   FolderSearch,
+  History,
   Home,
   Palette,
   PanelLeft,
@@ -31,6 +32,7 @@ import type {
   ReaderAnnotationActionContribution,
   ReaderSidePanelContribution,
   ReplaceTexRequest,
+  RuntimeInfo,
   SkillItem,
   SourceJumpTarget,
   StatusPillContribution,
@@ -80,6 +82,7 @@ function BlockIcon({ icon }: { icon?: string }) {
   if (icon === "pen-tool") return <PenTool className="w-3.5 h-3.5" />;
   if (icon === "palette") return <Palette className="w-3.5 h-3.5" />;
   if (icon === "sticky-note") return <StickyNote className="w-3.5 h-3.5" />;
+  if (icon === "history") return <History className="w-3.5 h-3.5" />;
   return <Blocks className="w-3.5 h-3.5" />;
 }
 
@@ -138,10 +141,20 @@ export function App() {
   });
   const i18n = useMemo(() => createI18n(ui.resolvedLocale), [ui.resolvedLocale]);
 
+  const [runtimeInfo, setRuntimeInfo] = useState<RuntimeInfo | null>(null);
+
   useEffect(() => {
     document.documentElement.lang = i18n.locale;
-    document.title = i18n.t("app.title");
-  }, [i18n]);
+    const baseTitle = i18n.t("app.title");
+    if (runtimeInfo?.env === "dev") {
+      document.title = `[DEV] ${baseTitle}`;
+    } else if (runtimeInfo?.env === "release") {
+      const tag = runtimeInfo.label || `v${runtimeInfo.version}`;
+      document.title = `${baseTitle} (${tag})`;
+    } else {
+      document.title = baseTitle;
+    }
+  }, [i18n, runtimeInfo]);
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [piStatus, setPiStatus] = useState<PiStatus | null>(null);
 
@@ -187,8 +200,9 @@ export function App() {
   );
 
   const refreshAll = useCallback(async () => {
-    const [wsRes, skillsRes, pluginsRes, cfgRes, piRes, compileRes] =
+    const [healthRes, wsRes, skillsRes, pluginsRes, cfgRes, piRes, compileRes] =
       await Promise.all([
+        api.getHealth().catch(() => null),
         api.getWorkspace().catch(() => null),
         api.getSkills().catch(() => ({ skills: [] })),
         api.getPlugins().catch(() => null),
@@ -196,6 +210,10 @@ export function App() {
         api.getPiStatus().catch(() => null),
         api.getCompileStatus().catch(() => null),
       ]);
+
+    if (healthRes?.runtime) {
+      setRuntimeInfo(healthRes.runtime);
+    }
 
     if (wsRes) {
       setWorkspaceInfo(wsRes);
@@ -600,6 +618,24 @@ export function App() {
               PaperPi
             </span>
           </button>
+          {runtimeInfo && (
+            <span
+              title={
+                runtimeInfo.env === "dev"
+                  ? `DEV · Web :${runtimeInfo.webPort || 5173} · API :${runtimeInfo.port} · State: ${runtimeInfo.stateDir}`
+                  : `RELEASE ${runtimeInfo.releaseId || `v${runtimeInfo.version}`} · Port :${runtimeInfo.port}${runtimeInfo.commit ? ` · ${runtimeInfo.commit}` : ""}${runtimeInfo.builtAt ? ` · ${runtimeInfo.builtAt}` : ""}`
+              }
+              className={`px-1.5 py-px rounded text-[10px] font-mono-code font-semibold tracking-wide shrink-0 ${
+                runtimeInfo.env === "dev"
+                  ? "bg-amber-100 text-amber-800 border border-amber-300/80"
+                  : "bg-emerald-50 text-emerald-800 border border-emerald-200/90"
+              }`}
+            >
+              {runtimeInfo.env === "dev"
+                ? "DEV"
+                : runtimeInfo.label || `v${runtimeInfo.version}`}
+            </span>
+          )}
           <span className="text-[#C4C0B8] text-xs">/</span>
 
           <div className="relative min-w-0">
@@ -964,6 +1000,7 @@ export function App() {
       mode={mode}
       hasWorkspace={hasWs}
       workspaceName={workspaceInfo.workspaceName}
+      runtimeInfo={runtimeInfo}
       activeBlock={activeBlock}
       activeReadTitle={mobileReadTitle}
       compilerPill={primaryActionPill}

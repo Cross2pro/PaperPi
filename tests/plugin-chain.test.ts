@@ -263,10 +263,19 @@ export const paperpi = definePaperPiSurface({
       );
 
       const readerActions = slotsBody.slots["reader.selection-actions"] || [];
-      assert.equal(readerActions.length, 5);
+      // team-hub (soft enhancer) contributes "team-comment" / "team-ask" on top of the built-ins
+      assert.equal(readerActions.length, 7);
       assert.deepEqual(
         readerActions.map((a) => a.id),
-        ["ask-pi", "explain-math", "extract-latex", "cite-in-draft", "quick-note-capture"],
+        [
+          "ask-pi",
+          "explain-math",
+          "extract-latex",
+          "cite-in-draft",
+          "quick-note-capture",
+          "team-ask",
+          "team-comment",
+        ],
       );
       assert.equal((slotsBody.slots["reader.side-panels"] || [])[0]?.id, "quick-notes-panel");
       assert.equal((slotsBody.slots["reader.annotation-actions"] || [])[0]?.id, "annotation-to-note");
@@ -419,15 +428,19 @@ export const paperpi = definePaperPiSurface({
       const readerSlotAfterDisable = await (
         await kernel.app.request("/api/slots/reader.selection-actions")
       ).json() as { contributions: Array<{ id: string }> };
-      assert.equal(readerSlotAfterDisable.contributions.length, 4);
+      // 4 built-ins + the 2 independent team-hub actions (data-independent, still hooked in)
+      assert.equal(readerSlotAfterDisable.contributions.length, 6);
       assert.equal(
         readerSlotAfterDisable.contributions.some((c) => c.id === "quick-note-capture"),
         false,
       );
       const sidePanelsAfterDisable = await (
         await kernel.app.request("/api/slots/reader.side-panels")
-      ).json() as { contributions: unknown[] };
-      assert.equal(sidePanelsAfterDisable.contributions.length, 0);
+      ).json() as { contributions: Array<{ id: string }> };
+      assert.equal(
+        sidePanelsAfterDisable.contributions.some((c) => c.id === "quick-notes-panel"),
+        false,
+      );
       assert.equal((await kernel.app.request("/api/p/quick-notes/notes")).status, 404);
     } finally {
       await kernel.shutdown();

@@ -327,6 +327,13 @@
       btn.textContent = tx(data.label || item.id);
       if (data.tooltip) btn.title = tx(data.tooltip);
       btn.onclick = async () => {
+        if (data.kind === "navigate" && data.mode) {
+          window.parent.postMessage(
+            { type: "paperpi:navigate", mode: data.mode },
+            window.location.origin,
+          );
+          return;
+        }
         if (!data.route) return;
         const r = await fetch(data.route, {
           method: "POST",

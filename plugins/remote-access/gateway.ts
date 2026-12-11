@@ -28,6 +28,17 @@ export interface RemoteGatewayOptions {
   resolveUpstream: (reqPathWithQuery: string) => URL;
   getSettings: () => GatewaySettingsSnapshot;
   onSessionActivity?: () => void;
+  /**
+   * Open extension point: ask collaborating plugins (via pipe `remote:authorize`) whether an
+   * already-authenticated visitor may perform this request. Restrictive-only.
+   */
+  authorizeRequest?: (info: {
+    method: string;
+    pathname: string;
+    search: string;
+    session: RemoteSessionRecord;
+  }) => Promise<{ denied: false } | { denied: true; status: number; reason: string; code: string }>;
+  onSessionOpened?: (session: RemoteSessionRecord) => void;
 }
 
 export function sanitizeNextPath(raw: string | null | undefined): string {
@@ -543,6 +554,25 @@ export class RemoteGateway {
       return;
     }
 
+    // 4b. Ask collaborating plugins (team permissions, ACLs, …) through the open pipe
+    if (this.opts.authorizeRequest) {
+      const verdict = await this.opts.authorizeRequest({
+        method,
+        pathname,
+        search: url.search,
+        session,
+      });
+      if (verdict.denied) {
+        const accept = String(req.headers.accept || "");
+        if (accept.includes("text/html") && !pathname.startsWith("/api/")) {
+          sendHtml(res, verdict.status, renderRemoteBlockedHtml(lang));
+          return;
+        }
+        sendJson(res, verdict.status, { error: verdict.reason, code: verdict.code });
+        return;
+      }
+    }
+
     // 5. Proxy authorized request to upstream local PaperPi server
     this.proxyHttpRequest(req, res, session, rawUrl, secure);
   }
@@ -736,6 +766,7 @@ export class RemoteGateway {
       secure,
     );
     this.opts.onSessionActivity?.();
+    this.opts.onSessionOpened?.(result.session);
 
     if (wantsJson) {
       sendJson(
@@ -913,6 +944,14 @@ export class RemoteGateway {
       return;
     }
 
+    // Only genuine WebSocket handshakes may be tunnelled. Anything else would let a visitor keep a
+    // raw pipe open and smuggle further requests past the per-request guards below.
+    if (String(req.headers.upgrade || "").toLowerCase() !== "websocket") {
+      socket.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+
     const settings = this.opts.getSettings();
     const prot = isHostProtectedRoute(
       "GET",
@@ -925,6 +964,40 @@ export class RemoteGateway {
       return;
     }
 
+    if (this.opts.authorizeRequest) {
+      // Pause the client socket while collaborating plugins decide (restrictive-only pipe).
+      socket.pause();
+      void this.opts
+        .authorizeRequest({
+          method: "GET",
+          pathname: url.pathname,
+          search: url.search,
+          session,
+        })
+        .then((verdict) => {
+          if (verdict.denied) {
+            socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+            socket.destroy();
+            return;
+          }
+          this.connectUpgrade(req, socket, head, rawUrl, session);
+        })
+        .catch(() => {
+          socket.destroy();
+        });
+      return;
+    }
+
+    this.connectUpgrade(req, socket, head, rawUrl, session);
+  }
+
+  private connectUpgrade(
+    req: http.IncomingMessage,
+    socket: Duplex,
+    head: Buffer,
+    rawUrl: string,
+    session: RemoteSessionRecord,
+  ): void {
     let upstream: URL;
     try {
       upstream = this.opts.resolveUpstream(rawUrl);
@@ -945,7 +1018,9 @@ export class RemoteGateway {
         const name = req.rawHeaders[i];
         const value = req.rawHeaders[i + 1] ?? "";
         const lower = name.toLowerCase();
-        if (lower === "host") {
+        if (lower === "x-paperpi-remote-session") {
+          continue; // never trust a client-supplied identity header
+        } else if (lower === "host") {
           headerLines.push(`Host: ${upstream.host}`);
         } else if (lower === "cookie") {
           const stripped = stripSessionCookie(value);
@@ -966,8 +1041,20 @@ export class RemoteGateway {
           headerLines.push(`${name}: ${value}`);
         }
       }
+      headerLines.push(`x-paperpi-remote-session: ${session.id}`);
       headerLines.push("", "");
       upstreamSock.write(headerLines.join("\r\n"));
+    });
+
+    // Tunnel only after upstream agrees to switch protocols. A plain HTTP answer is relayed once and
+    // the connection is closed, so pipelined bytes can never bypass the per-request guards.
+    upstreamSock.once("data", (first: Buffer) => {
+      if (!/^HTTP\/1\.[01] 101[ \r]/.test(first.toString("latin1", 0, 16))) {
+        socket.end(first);
+        upstreamSock.destroy();
+        return;
+      }
+      socket.write(first);
       if (head && head.length > 0) {
         upstreamSock.write(head);
       }

@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="en" data-i18n-title="PaperPi · Team">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PaperPi · Team</title>
+<script src="/api/surface-i18n.js"></script>
+<script src="/api/surface-theme.js"></script>
+<style>
+  :root {
+    --bg-chrome: #F9F8F6; --bg-card: #FFFFFF; --bg-rail: #F3F1EC; --bg-subtle: #FAF9F7;
+    --bg-hover: #E8E5DE; --bg-input: #FDFCFB; --border: #E7E5E0; --border-strong: #D6D3CC;
+    --ink: #1A1A1A; --muted: #6B6862; --accent: #2B4C7E; --accent-hover: #223D66;
+    --accent-fg: #FFFFFF; --accent-soft: #EEF3F9; --accent-border: #D4DFEE;
+    --ok-bg: #ECFDF3; --ok-ink: #166534; --warn-bg: #FEF6E7; --warn-ink: #9A5B13;
+    --status-error-bg: #FDECEC; --status-error-fg: #B42318;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg-chrome); color: var(--ink);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased; font-size: 12.5px; }
+  .mono { font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; }
+  .app { display: flex; flex-direction: column; height: 100%; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--bg-card); }
+  body.embedded .topbar { padding: 8px 10px; }
+  .title { font-size: 13px; font-weight: 650; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--bg-subtle); color: var(--muted); font-size: 11px; font-weight: 500; }
+  .chip.ok { background: var(--ok-bg); color: var(--ok-ink); border-color: transparent; }
+  .chip.warn { background: var(--warn-bg); color: var(--warn-ink); border-color: transparent; }
+  .chip.err { background: var(--status-error-bg); color: var(--status-error-fg); border-color: transparent; }
+  .chip.accent { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+  .tabs { display: flex; gap: 4px; padding: 8px 14px 0; border-bottom: 1px solid var(--border); background: var(--bg-card); overflow-x: auto; }
+  body.embedded .tabs { display: none; }
+  .tab { border: 0; background: transparent; padding: 7px 11px; font-size: 12px; color: var(--muted); cursor: pointer;
+    border-bottom: 2px solid transparent; white-space: nowrap; }
+  .tab:hover { color: var(--ink); }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+  .content { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+  body.embedded .content { padding: 10px; }
+  .banner { display: none; padding: 6px 10px; border-radius: 6px; font-size: 11.5px;
+    background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border); }
+  .banner.show { display: block; }
+  .banner.err { background: var(--status-error-bg); color: var(--status-error-fg); border-color: transparent; }
+  .card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 11px 12px;
+    display: flex; flex-direction: column; gap: 8px; }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .row.between { justify-content: space-between; }
+  .muted { color: var(--muted); }
+  .small { font-size: 11px; }
+  .grow { flex: 1; min-width: 0; }
+  h3 { margin: 0; font-size: 12.5px; }
+  textarea, input, select { border: 1px solid var(--border); background: var(--bg-input); color: var(--ink);
+    border-radius: 6px; padding: 6px 9px; font-size: 12px; outline: none; font-family: inherit; }
+  textarea { width: 100%; min-height: 58px; resize: vertical; line-height: 1.5; }
+  textarea:focus, input:focus, select:focus { border-color: var(--accent); }
+  .btn { border: 1px solid var(--border-strong); background: var(--bg-card); color: var(--ink); border-radius: 6px;
+    padding: 5px 10px; font-size: 11.5px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+  .btn:hover { background: var(--bg-subtle); }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn-primary { border-color: var(--accent); background: var(--accent); color: var(--accent-fg); }
+  .btn-primary:hover { background: var(--accent-hover); }
+  .btn-xs { padding: 3px 7px; font-size: 11px; }
+  .btn-danger:hover { color: var(--status-error-fg); background: var(--status-error-bg); }
+  .pill-tabs { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+  .pill { border: 1px solid var(--border); background: var(--bg-subtle); color: var(--muted); border-radius: 999px;
+    padding: 3px 9px; font-size: 11px; font-weight: 500; cursor: pointer; }
+  .pill.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+  .msg { border-left: 2px solid var(--border-strong); padding: 2px 0 2px 9px; white-space: pre-wrap; word-break: break-word; line-height: 1.55; }
+  .msg.ai { border-left-color: var(--accent); background: var(--accent-soft); border-radius: 0 6px 6px 0; padding: 5px 9px; }
+  .msg .who { font-size: 11px; color: var(--muted); font-weight: 600; margin-bottom: 1px; }
+  .quote { font-size: 11.5px; color: var(--muted); background: var(--bg-subtle); border: 1px solid var(--border);
+    border-radius: 6px; padding: 5px 8px; white-space: pre-wrap; word-break: break-word; max-height: 90px; overflow: auto; }
+  .anchor { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 5px; border: 0;
+    background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 500; cursor: pointer; }
+  .anchor.static { background: var(--bg-subtle); color: var(--muted); cursor: default; }
+  .empty { text-align: center; padding: 28px 16px; color: var(--muted); background: var(--bg-card);
+    border: 1px dashed var(--border-strong); border-radius: 8px; }
+  table { border-collapse: collapse; width: 100%; font-size: 11.5px; }
+  th, td { border-bottom: 1px solid var(--border); padding: 5px 8px; text-align: center; }
+  th:first-child, td:first-child { text-align: left; }
+  .matrix-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); }
+  .yes { color: var(--ok-ink); font-weight: 700; }
+  .no { color: var(--border-strong); }
+  .code-box { font-size: 15px; letter-spacing: .08em; font-weight: 700; padding: 6px 10px; border-radius: 6px;
+    background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border); }
+  .perm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px 12px; }
+  .perm-grid label { display: flex; align-items: center; gap: 6px; font-size: 11.5px; }
+  iframe.panel { width: 100%; height: 520px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="row">
+      <span class="title" id="team-title" data-i18n="Team">Team</span>
+      <span class="chip" id="me-chip"></span>
+      <span class="chip" id="enforce-chip" style="display:none"></span>
+    </div>
+    <div class="row">
+      <span class="chip" id="remote-chip"></span>
+    </div>
+  </header>
+  <nav class="tabs" id="tabs"></nav>
+  <main class="content">
+    <div id="banner" class="banner"></div>
+    <div id="view"></div>
+  </main>
+</div>
+
+<script>
+(function () {
+  const BASE = "/api/p/team-hub";
+  const params = new URLSearchParams(location.search);
+  const embedded = params.get("embedded") === "reader";
+  if (embedded) document.body.classList.add("embedded");
+  const tx = (s) => (window.PaperPiI18n ? window.PaperPiI18n.tx(s) : s);
+
+  const state = {
+    tab: embedded ? "threads" : "threads",
+    me: null, team: null, exists: false, roles: [], permissions: [], remote: {},
+    threads: [], activity: [], panels: [], memberActions: [], threadActions: [],
+    kindFilter: "all", statusFilter: "open", paper: null,
+    invite: null, openThread: null,
+  };
+
+  // ---- tiny DOM helper (text only → no HTML injection from remote collaborators) ----
+  function h(tag, attrs, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === "class") el.className = v;
+      else if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2), v);
+      else if (k === "value") el.value = v;
+      else if (k === "checked") el.checked = Boolean(v);
+      else if (k === "disabled") el.disabled = Boolean(v);
+      else el.setAttribute(k, v === true ? "" : String(v));
+    }
+    for (const kid of kids.flat()) {
+      if (kid === undefined || kid === null || kid === false) continue;
+      el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+    }
+    return el;
+  }
+
+  const can = (perm) => Boolean(state.me && (state.me.permissions.includes(perm) || state.me.grants.includes("*")));
+  function toast(msg, isErr) {
+    const b = document.getElementById("banner");
+    b.textContent = msg; b.className = "banner show" + (isErr ? " err" : "");
+    clearTimeout(toast._t); toast._t = setTimeout(() => (b.className = "banner"), 3200);
+  }
+  async function api(method, path, body) {
+    const res = await fetch(BASE + path, {
+      method, headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  }
+  async function act(fn, okMsg) {
+    try { const r = await fn(); if (okMsg) toast(tx(okMsg)); await reload(); return r; }
+    catch (e) { toast(e.message || String(e), true); }
+  }
+  const globMatch = (g, needed) => g === "*" || g === needed ||
+    (g.includes("*") && new RegExp("^" + g.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$").test(needed));
+  const roleHas = (role, perm) => role.permissions.some((g) => globMatch(g, perm));
+  const fmtTime = (iso) => { try { return new Date(iso).toLocaleString(); } catch { return iso || ""; } };
+
+  // ---- loading ----
+  async function loadSlots() {
+    const get = async (id) => (await fetch("/api/slots/" + id).then((r) => r.json()).catch(() => ({}))).contributions || [];
+    state.panels = (await get("team.panels")).map((c) => c.data).filter((d) => !d.requires || can(d.requires));
+    state.memberActions = (await get("team.member-actions")).map((c) => c.data).filter((d) => !d.requires || can(d.requires));
+    state.threadActions = (await get("team.thread-actions")).map((c) => c.data).filter((d) => !d.requires || can(d.requires));
+  }
+  async function reload() {
+    try {
+      const [me, team] = await Promise.all([api("GET", "/me"), api("GET", "/team")]);
+      state.me = me; state.exists = team.exists; state.team = team.team;
+      state.roles = team.roles; state.permissions = team.permissions; state.remote = team.remote;
+      await loadSlots();
+      if (state.exists) {
+        const q = new URLSearchParams();
+        if (state.kindFilter !== "all") q.set("kind", state.kindFilter);
+        if (state.statusFilter !== "all") q.set("status", state.statusFilter);
+        if (embedded && state.paper) q.set("paperId", state.paper.id);
+        state.threads = (await api("GET", "/threads?" + q)).threads;
+        if (state.tab === "activity") state.activity = (await api("GET", "/activity?limit=150")).activity;
+      }
+    } catch (e) { toast(e.message || String(e), true); }
+    render();
+  }
+
+  // ---- header + tabs ----
+  function renderChrome() {
+    document.getElementById("team-title").textContent = state.team ? state.team.name : tx("Team");
+    const me = state.me;
+    const chip = document.getElementById("me-chip");
+    chip.textContent = me ? `${me.actor.name} · ${tx(me.actor.roleLabel)}` : "";
+    chip.className = "chip accent";
+    const ec = document.getElementById("enforce-chip");
+    if (state.exists) {
+      ec.style.display = ""; ec.textContent = state.team.enforce ? tx("Permissions enforced") : tx("Not enforced");
+      ec.className = "chip " + (state.team.enforce ? "ok" : "warn");
+    } else ec.style.display = "none";
+    const rc = document.getElementById("remote-chip");
+    if (!state.remote.available) { rc.textContent = tx("Remote plugin off"); rc.className = "chip"; }
+    else if (state.remote.running) { rc.textContent = tx("Remote online"); rc.className = "chip ok"; }
+    else { rc.textContent = tx("Remote stopped"); rc.className = "chip warn"; }
+
+    const tabs = document.getElementById("tabs");
+    tabs.replaceChildren();
+    const defs = [["threads", "Threads"], ["members", "Members"], ["roles", "Roles & permissions"], ["activity", "Activity"]];
+    for (const p of state.panels) defs.push(["panel:" + p.id, p.label]);
+    for (const [id, label] of defs) {
+      tabs.append(h("button", { class: "tab" + (state.tab === id ? " active" : ""), onclick: () => { state.tab = id; reload(); } }, tx(label)));
+    }
+  }
+
+  // ---- onboarding ----
+  function renderOnboarding() {
+    const name = h("input", { placeholder: tx("Team name"), value: "Research Team" });
+    const enforce = h("input", { type: "checkbox", checked: true });
+    return h("div", { class: "card" },
+      h("h3", {}, tx("Create a team for this workspace")),
+      h("div", { class: "muted small" }, tx("Members collaborate through remote access with roles. Nothing is written to the workspace until you create the team.")),
+      h("div", { class: "row" }, name),
+      h("label", { class: "row small" }, enforce, tx("Enforce roles on remote visitors (non-team visitors become Viewers)")),
+      h("div", { class: "row" }, h("button", {
+        class: "btn btn-primary", disabled: !can("team.manage"),
+        onclick: () => act(() => api("POST", "/team", { name: name.value, enforce: enforce.checked }), "Team created"),
+      }, tx("Create team")),
+      !can("team.manage") && h("span", { class: "muted small" }, tx("Only the host can create the team."))));
+  }
+
+  // ---- threads ----
+  function anchorLabel(a) {
+    if (a.kind === "file") return `${a.file}${a.startLine ? ":L" + a.startLine + (a.endLine && a.endLine !== a.startLine ? "-" + a.endLine : "") : ""}`;
+    if (a.kind === "paper") return `${a.paperTitle || a.paperId}${a.page ? " · p." + a.page : ""}`;
+    if (a.kind === "note") return tx("Quick note");
+    return tx("General");
+  }
+  function anchorButton(a) {
+    const label = anchorLabel(a);
+    if (a.kind === "paper" && window.parent !== window) {
+      return h("button", { class: "anchor", title: tx("Open in reader"), onclick: () =>
+        window.parent.postMessage({ type: "paperpi:jump-page", paperId: a.paperId, page: a.page || 1 }, location.origin) }, label);
+    }
+    return h("span", { class: "anchor static" }, label);
+  }
+
+  function threadCard(t) {
+    const members = (state.team && state.team.members) || [];
+    const statusTone = t.status === "resolved" ? "ok" : t.status === "answered" ? "accent" : "warn";
+    const reply = h("textarea", { placeholder: tx("Write a reply…") });
+    const quote = t.anchor.quote || t.anchor.excerpt;
+    const assign = h("select", { disabled: !can("team.resolve"), onchange: (e) =>
+      act(() => api("POST", `/threads/${t.id}/assign`, { assigneeId: e.target.value || null }), "Assigned") },
+      h("option", { value: "" }, tx("Unassigned")),
+      members.map((m) => h("option", { value: m.id, ...(t.assigneeId === m.id ? { selected: true } : {}) }, m.name)));
+    return h("div", { class: "card" },
+      h("div", { class: "row between" },
+        h("div", { class: "row" },
+          h("span", { class: "chip " + (t.kind === "question" ? "accent" : "") }, t.kind === "question" ? tx("Question") : tx("Review")),
+          h("span", { class: "chip " + statusTone }, tx(t.status)),
+          anchorButton(t.anchor)),
+        h("span", { class: "muted small" }, fmtTime(t.updatedAt))),
+      h("h3", {}, t.title),
+      quote && h("div", { class: "quote mono" }, quote),
+      t.messages.map((m) => h("div", { class: "msg" + (m.kind === "ai-draft" ? " ai" : "") },
+        h("div", { class: "who" }, m.authorName + (m.kind === "ai-draft" ? " · " + tx("AI draft") : "") + " · " + fmtTime(m.createdAt)),
+        m.body)),
+      can("team.comment") && reply,
+      h("div", { class: "row" },
+        can("team.comment") && h("button", { class: "btn btn-primary btn-xs", onclick: () => {
+          if (!reply.value.trim()) return;
+          act(() => api("POST", `/threads/${t.id}/messages`, { body: reply.value }));
+        } }, tx("Reply")),
+        can("ask.pi") && h("button", { class: "btn btn-xs", onclick: () =>
+          act(() => api("POST", `/threads/${t.id}/ai-draft`), "Draft added") }, tx("Ask Pi for a draft")),
+        can("team.resolve") && h("button", { class: "btn btn-xs", onclick: () =>
+          act(() => api("POST", `/threads/${t.id}/status`, { status: t.status === "resolved" ? "open" : "resolved" })) },
+          t.status === "resolved" ? tx("Reopen") : tx("Resolve")),
+        can("team.resolve") && assign,
+        state.threadActions.map((a) => h("button", { class: "btn btn-xs", title: a.tooltip ? tx(a.tooltip) : "", onclick: async () => {
+          try { const r = await fetch(a.route, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ thread: t }) });
+            const out = await r.json().catch(() => ({})); toast(out.message || tx(a.label), !r.ok); } catch (e) { toast(String(e), true); }
+        } }, tx(a.label))),
+        can("team.comment") && h("button", { class: "btn btn-xs btn-danger", onclick: () => {
+          if (confirm(tx("Delete this thread?"))) act(() => api("DELETE", `/threads/${t.id}`));
+        } }, tx("Delete"))));
+  }
+
+  function renderThreads() {
+    const kindSel = h("select", {}, h("option", { value: "question" }, tx("Question")), h("option", { value: "review" }, tx("Review comment")));
+    const body = h("textarea", { placeholder: tx("Ask the team or leave a review comment…") });
+    const file = h("input", { placeholder: tx("file.tex (optional)"), style: "width:150px" });
+    const line = h("input", { placeholder: tx("line"), style: "width:60px", type: "number", min: "1" });
+    const composer = can("team.comment") ? h("div", { class: "card" },
+      h("div", { class: "row" }, kindSel, !embedded && file, !embedded && line),
+      body,
+      h("div", { class: "row" }, h("button", { class: "btn btn-primary", onclick: () => {
+        if (!body.value.trim()) return;
+        let anchor = { kind: "general" };
+        if (embedded && state.paper) anchor = { kind: "paper", paperId: state.paper.id, paperTitle: state.paper.title };
+        else if (file.value.trim()) anchor = { kind: "file", file: file.value.trim(), startLine: Number(line.value) || undefined, endLine: Number(line.value) || undefined };
+        act(() => api("POST", "/threads", { kind: kindSel.value, body: body.value, anchor }), "Posted");
+      } }, tx("Post")))) : null;
+
+    const kinds = [["all", "All"], ["question", "Questions"], ["review", "Reviews"]];
+    const statuses = [["open", "Open"], ["answered", "Answered"], ["resolved", "Resolved"], ["all", "Any status"]];
+    const pills = (list, key) => h("div", { class: "pill-tabs" }, list.map(([v, l]) =>
+      h("button", { class: "pill" + (state[key] === v ? " active" : ""), onclick: () => { state[key] = v; reload(); } }, tx(l))));
+    return h("div", { class: "content-col", style: "display:flex;flex-direction:column;gap:10px" },
+      composer,
+      h("div", { class: "row between" }, pills(kinds, "kindFilter"), pills(statuses, "statusFilter")),
+      state.threads.length === 0
+        ? h("div", { class: "empty" }, tx("No threads yet. Ask a question or comment on a paragraph, PDF region or highlight."))
+        : state.threads.map(threadCard));
+  }
+
+  // ---- members ----
+  function renderMembers() {
+    const manage = can("team.manage");
+    const name = h("input", { placeholder: tx("Member name") });
+    const roleSel = h("select", {}, state.roles.map((r) => h("option", { value: r.id, ...(r.id === "reviewer" ? { selected: true } : {}) }, tx(r.label))));
+    const add = manage ? h("div", { class: "card" }, h("h3", {}, tx("Add member")),
+      h("div", { class: "row" }, name, roleSel, h("button", { class: "btn btn-primary", onclick: () => {
+        if (!name.value.trim()) return;
+        act(() => api("POST", "/members", { name: name.value, roleId: roleSel.value }), "Member added");
+      } }, tx("Add")))) : null;
+
+    const inviteBox = state.invite ? h("div", { class: "card" },
+      h("div", { class: "row between" }, h("h3", {}, tx("Invite ready for") + " " + state.invite.name),
+        h("button", { class: "btn btn-xs", onclick: () => { state.invite = null; render(); } }, tx("Dismiss"))),
+      h("div", { class: "row" }, h("span", { class: "code-box mono" }, state.invite.code),
+        h("button", { class: "btn btn-xs", onclick: () => navigator.clipboard?.writeText(state.invite.code) }, tx("Copy code"))),
+      state.invite.magicLink
+        ? h("div", { class: "row" }, h("span", { class: "mono small grow", style: "word-break:break-all" }, state.invite.magicLink),
+            h("button", { class: "btn btn-xs", onclick: () => navigator.clipboard?.writeText(state.invite.magicLink) }, tx("Copy link")))
+        : h("div", { class: "muted small" }, tx("Start Remote access to get a shareable link.")),
+      h("div", { class: "muted small" }, tx("Single-use code. Re-invite to add another device or after the session expires."))) : null;
+
+    const members = (state.team && state.team.members) || [];
+    const rows = members.map((m) => {
+      const roleCtl = h("select", { disabled: !manage, onchange: (e) =>
+        act(() => api("PATCH", `/members/${m.id}`, { roleId: e.target.value }), "Role updated") },
+        state.roles.map((r) => h("option", { value: r.id, ...(r.id === m.roleId ? { selected: true } : {}) }, tx(r.label))));
+      return h("div", { class: "card" },
+        h("div", { class: "row between" },
+          h("div", { class: "row" }, h("strong", {}, m.name),
+            m.disabled && h("span", { class: "chip err" }, tx("Disabled")),
+            m.activeSessions > 0 && h("span", { class: "chip ok" }, tx("Online") + " · " + m.activeSessions),
+            m.lastSeenAt && h("span", { class: "muted small" }, tx("Last seen") + " " + fmtTime(m.lastSeenAt))),
+          roleCtl),
+        manage && h("div", { class: "row" },
+          h("button", { class: "btn btn-xs btn-primary", disabled: !state.remote.available || m.disabled, onclick: async () => {
+            try { const r = await api("POST", `/members/${m.id}/invite`, {}); state.invite = { name: m.name, code: r.code, magicLink: r.magicLink }; await reload(); }
+            catch (e) { toast(e.message, true); }
+          } }, tx("Invite / re-invite")),
+          h("button", { class: "btn btn-xs", onclick: () => act(() => api("PATCH", `/members/${m.id}`, { disabled: !m.disabled })) }, m.disabled ? tx("Enable") : tx("Disable")),
+          state.memberActions.map((a) => h("button", { class: "btn btn-xs", title: a.tooltip ? tx(a.tooltip) : "", onclick: async () => {
+            const r = await fetch(a.route, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member: m }) });
+            const out = await r.json().catch(() => ({})); toast(out.message || tx(a.label), !r.ok);
+          } }, tx(a.label))),
+          h("button", { class: "btn btn-xs btn-danger", onclick: () => { if (confirm(tx("Remove this member and revoke access?"))) act(() => api("DELETE", `/members/${m.id}`)); } }, tx("Remove"))));
+    });
+    return h("div", { style: "display:flex;flex-direction:column;gap:10px" },
+      add, inviteBox,
+      members.length === 0 ? h("div", { class: "empty" }, tx("No members yet. Add a collaborator, then invite them through Remote access.")) : rows);
+  }
+
+  // ---- roles & permissions ----
+  function renderRoles() {
+    const manage = can("team.manage");
+    const groups = {};
+    for (const p of state.permissions) (groups[p.group || "Other"] ||= []).push(p);
+
+    const head = h("tr", {}, h("th", {}, tx("Permission")), state.roles.map((r) => h("th", { title: r.description ? tx(r.description) : "" }, tx(r.label))));
+    const body = [];
+    for (const [g, perms] of Object.entries(groups)) {
+      body.push(h("tr", {}, h("td", { colspan: String(state.roles.length + 1), class: "muted small", style: "text-align:left;background:var(--bg-subtle)" }, tx(g))));
+      for (const p of perms) body.push(h("tr", {}, h("td", { title: p.description ? tx(p.description) : "" }, tx(p.label), " ", h("span", { class: "muted mono small" }, p.id)),
+        state.roles.map((r) => h("td", { class: roleHas(r, p.id) ? "yes" : "no" }, roleHas(r, p.id) ? "✓" : "–"))));
+    }
+    const matrix = h("div", { class: "matrix-wrap" }, h("table", {}, h("thead", {}, head), h("tbody", {}, body)));
+
+    // team settings
+    const guestSel = h("select", { disabled: !manage },
+      h("option", { value: "none", ...(state.team.guestRole === "none" ? { selected: true } : {}) }, tx("No access")),
+      state.roles.map((r) => h("option", { value: r.id, ...(state.team.guestRole === r.id ? { selected: true } : {}) }, tx(r.label))));
+    const enforce = h("input", { type: "checkbox", checked: state.team.enforce, disabled: !can("host.admin") });
+    const guide = h("textarea", { disabled: !manage, placeholder: tx("Shared writing guidelines (added to every Pi chat)…") });
+    guide.value = state.team.guidelines || "";
+    const settings = h("div", { class: "card" }, h("h3", {}, tx("Team settings")),
+      h("label", { class: "row small" }, enforce, tx("Enforce roles on remote visitors"), !can("host.admin") && h("span", { class: "muted" }, "(" + tx("host only") + ")")),
+      h("label", { class: "row small" }, tx("Visitors without a team invite get:"), guestSel),
+      guide,
+      manage && h("div", { class: "row" }, h("button", { class: "btn btn-primary btn-xs", onclick: () =>
+        act(() => api("PUT", "/team", { enforce: enforce.checked, guestRole: guestSel.value, guidelines: guide.value }), "Saved") }, tx("Save"))));
+
+    // custom role editor
+    const label = h("input", { placeholder: tx("Role name") });
+    const boxes = state.permissions.map((p) => ({ p, el: h("input", { type: "checkbox" }) }));
+    const extra = h("input", { placeholder: tx("Extra grants, comma-separated (e.g. plugin:vector-studio:*)"), style: "width:100%" });
+    const creator = manage ? h("div", { class: "card" }, h("h3", {}, tx("New custom role")),
+      h("div", { class: "row" }, label),
+      h("div", { class: "perm-grid" }, boxes.map(({ p, el }) => h("label", {}, el, tx(p.label)))),
+      extra,
+      h("div", { class: "row" }, h("button", { class: "btn btn-primary btn-xs", onclick: () => {
+        const permissions = boxes.filter((b) => b.el.checked).map((b) => b.p.id)
+          .concat(extra.value.split(",").map((s) => s.trim()).filter(Boolean));
+        act(() => api("POST", "/roles", { label: label.value, permissions }), "Role created");
+      } }, tx("Create role")))) : null;
+
+    const customs = state.roles.filter((r) => r.custom);
+    const customList = customs.length ? h("div", { class: "card" }, h("h3", {}, tx("Custom roles")),
+      customs.map((r) => h("div", { class: "row between" },
+        h("div", {}, h("strong", {}, r.label), " ", h("span", { class: "muted mono small" }, r.permissions.join(", "))),
+        manage && h("button", { class: "btn btn-xs btn-danger", onclick: () => act(() => api("DELETE", `/roles/${r.id}`), "Role deleted") }, tx("Delete"))))) : null;
+
+    return h("div", { style: "display:flex;flex-direction:column;gap:10px" }, settings, matrix, customList, creator);
+  }
+
+  // ---- activity ----
+  function renderActivity() {
+    if (!state.activity.length) return h("div", { class: "empty" }, tx("No activity yet."));
+    return h("div", { class: "card" }, state.activity.map((a) => h("div", { class: "row between" },
+      h("div", {}, a.summary), h("span", { class: "muted small mono" }, fmtTime(a.at)))));
+  }
+
+  function renderPanel(id) {
+    const panel = state.panels.find((p) => "panel:" + p.id === id);
+    if (!panel) return h("div", { class: "empty" }, tx("Panel not available."));
+    return h("iframe", { class: "panel", src: panel.viewRoute });
+  }
+
+  function render() {
+    renderChrome();
+    const view = document.getElementById("view");
+    view.replaceChildren();
+    if (!state.me) return;
+    if (!state.exists) { view.append(renderOnboarding()); return; }
+    if (embedded) { view.append(renderThreads()); return; }
+    const t = state.tab;
+    if (t === "threads") view.append(renderThreads());
+    else if (t === "members") view.append(renderMembers());
+    else if (t === "roles") view.append(renderRoles());
+    else if (t === "activity") view.append(renderActivity());
+    else if (t.startsWith("panel:")) view.append(renderPanel(t));
+    window.PaperPiI18n?.apply?.(view);
+  }
+
+  // ---- host bridge ----
+  window.addEventListener("message", (e) => {
+    if (e.origin !== location.origin) return;
+    const d = e.data;
+    if (d && d.type === "paperpi:reader-context") { state.paper = d.paper || null; reload(); }
+  });
+  if (embedded && window.parent !== window) {
+    window.parent.postMessage({ type: "paperpi:reader-context-ready" }, location.origin);
+  }
+
+  const es = new EventSource("/api/events");
+  es.onmessage = (ev) => {
+    try {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === "team:changed" || msg.type === "plugins:updated" || msg.type === "workspace:switched") reload();
+    } catch { /* ignore */ }
+  };
+
+  window.PaperPiI18n?.onChange(() => render());
+  window.PaperPiI18n?.ready();
+  window.PaperPiTheme?.ready();
+  reload();
+})();
+</script>
+</body>
+</html>

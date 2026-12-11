@@ -608,4 +608,377 @@ export function composeThemeState(
   };
 }
 
+// ============================================================================
+// Composable Version History & Cross-Plugin Archive Participant Contracts
+// ============================================================================
+
+export type VersionSnapshotKind = "auto" | "checkpoint" | "tag";
+
+export interface VersionAssetUpload {
+  key: string;
+  mimeType: string;
+  bytes: Uint8Array;
+}
+
+export interface VersionArchivedAsset {
+  key: string;
+  hash: string;
+  mimeType: string;
+  size: number;
+}
+
+export interface VersionArchiveItem {
+  id: string;
+  title: string;
+  subtitle?: string;
+  body?: string;
+  status?: string;
+  tags?: string[];
+  assetKey?: string;
+  meta?: Record<string, unknown>;
+  timestamp?: string;
+}
+
+export interface VersionParticipantCapture {
+  state: unknown;
+  items: VersionArchiveItem[];
+  assets?: VersionAssetUpload[];
+  stats?: Record<string, number | string>;
+}
+
+export interface VersionParticipantChangeSummary {
+  changed: boolean;
+  headline: string;
+  added: number;
+  removed: number;
+  modified: number;
+  details?: Array<{
+    itemId: string;
+    title: string;
+    change: "added" | "removed" | "modified" | "resolved" | "reopened";
+    note?: string;
+  }>;
+}
+
+export interface VersionParticipantMeta {
+  id: string;
+  label: string;
+  description?: string;
+  icon?: string;
+  serviceId?: string;
+  defaultRestore?: boolean;
+  supportsItemRecovery?: boolean;
+  supportsMilestoneArtifacts?: boolean;
+}
+
+export interface VersionParticipantContext {
+  workspaceRoot: string;
+  snapshotId: string;
+  kind: VersionSnapshotKind;
+  tagName?: string;
+  label?: string;
+  readArchivedAsset(hash: string): Promise<Uint8Array | null>;
+}
+
+export interface VersionParticipantCurrentStatus {
+  currentStatus: "present" | "modified" | "resolved" | "deleted";
+  label?: string;
+}
+
+export interface VersionParticipantHandler {
+  capture(ctx: VersionParticipantContext): Promise<VersionParticipantCapture | null>;
+  summarizeDiff?(
+    prevState: unknown | null,
+    nextState: unknown | null,
+    prevItems: VersionArchiveItem[],
+    nextItems: VersionArchiveItem[],
+  ): VersionParticipantChangeSummary;
+  compareWithCurrent?(
+    archivedItems: VersionArchiveItem[],
+    ctx: VersionParticipantContext,
+  ): Promise<Record<string, VersionParticipantCurrentStatus>>;
+  restoreAll?(
+    archivedState: unknown,
+    archivedAssets: VersionArchivedAsset[],
+    ctx: VersionParticipantContext,
+  ): Promise<{ ok: boolean; restoredCount?: number; message?: string }>;
+  recoverItem?(
+    itemId: string,
+    archivedState: unknown,
+    archivedAssets: VersionArchivedAsset[],
+    ctx: VersionParticipantContext,
+  ): Promise<{ ok: boolean; message?: string; recoveredId?: string }>;
+}
+
+// ============================================================================
+// Team Collaboration, Permission & Remote-Gateway Contracts
+// ============================================================================
+//
+// These are shared *contracts* (not implementations). `team-hub`, `remote-access`
+// and any third-party plugin (SSO, per-document ACL, notification bridges, …)
+// talk to each other only through these shapes, via named services, pipes and
+// slots — never through source imports.
+
+/** A coarse, human-readable capability id such as `write.edit` or `plugin:vector-studio:write`. */
+export type TeamPermissionId = string;
+
+export interface TeamRouteRule {
+  /** HTTP method or `"*"`. */
+  method: string;
+  /** Path pattern, e.g. `/api/p/my-plugin/runs/:id` or `/api/p/my-plugin/*`. */
+  pattern: string;
+}
+
+/** Contribution data for slot `team.permissions`: declare a permission and (optionally) the routes it guards. */
+export interface TeamPermissionContribution {
+  id: TeamPermissionId;
+  label: string;
+  description?: string;
+  group?: string;
+  routes?: TeamRouteRule[];
+  /** Built-in or custom role ids that should receive this permission by default. */
+  defaultRoles?: string[];
+}
+
+/** Contribution data for slot `team.role-templates`. */
+export interface TeamRoleTemplate {
+  id: string;
+  label: string;
+  description?: string;
+  /** Permission ids or glob patterns (`read.*`, `plugin:*:read`, `*`). */
+  permissions: string[];
+}
+
+/** Contribution data for slot `team.panels`: an extra tab inside the Team hub (iframe). */
+export interface TeamPanelContribution {
+  id: string;
+  label: string;
+  icon?: string;
+  viewRoute: string;
+  /** Only show the tab to actors holding this permission. */
+  requires?: TeamPermissionId;
+}
+
+/** Contribution data for slot `team.member-actions` (buttons on member rows) and `team.thread-actions` (thread cards). */
+export interface TeamActionContribution {
+  id: string;
+  label: string;
+  route: string;
+  tooltip?: string;
+  requires?: TeamPermissionId;
+}
+
+export type TeamActorKind = "host" | "member" | "guest" | "pi" | "system";
+
+export interface TeamActor {
+  id: string;
+  name: string;
+  kind: TeamActorKind;
+  roleId: string;
+  memberId?: string;
+  sessionId?: string;
+  /** Effective permission grants (ids / glob patterns) of the actor's role. */
+  grants: string[];
+}
+
+export interface TeamResource {
+  kind: string;
+  id?: string;
+  method?: string;
+  pathname?: string;
+  [key: string]: unknown;
+}
+
+export interface TeamDecision {
+  allow: boolean;
+  reason?: string;
+  /** Who made the final call: `role`, `host`, `default`, or a plugin id that overrode it. */
+  source: string;
+}
+
+/** Payload of pipe `team:authorize` — every handler may inspect and override `decision`. */
+export interface TeamAuthorizePayload {
+  actor: TeamActor;
+  permission: TeamPermissionId;
+  resource?: TeamResource;
+  decision: TeamDecision;
+}
+
+/** Payload of pipe `team:resolve-actor` — an identity provider (SSO, API-key, …) may fill `actor`. */
+export interface TeamResolveActorPayload {
+  sessionId?: string;
+  session?: RemoteSessionView | null;
+  headers: Record<string, string>;
+  actor: TeamActor | null;
+}
+
+export interface TeamAccessService {
+  /** True once a team exists AND permission enforcement is switched on. */
+  isEnforced(): boolean;
+  resolveActor(input: { sessionId?: string | null; headers?: Record<string, string> }): Promise<TeamActor>;
+  check(
+    actor: TeamActor,
+    permission: TeamPermissionId,
+    resource?: TeamResource,
+  ): Promise<TeamDecision>;
+  can(
+    actor: TeamActor | string | null | undefined,
+    permission: TeamPermissionId,
+    resource?: TeamResource,
+  ): Promise<boolean>;
+  /** Permission required by an HTTP route, or `null` when the route is public. */
+  permissionForRoute(method: string, pathname: string): TeamPermissionId | null;
+  listPermissions(): TeamPermissionContribution[];
+  listRoles(): Array<TeamRoleTemplate & { builtin: boolean; custom: boolean }>;
+  listMembers(): Array<{ id: string; name: string; roleId: string; disabled: boolean }>;
+}
+
+export type TeamThreadKind = "review" | "question";
+export type TeamThreadStatus = "open" | "answered" | "resolved";
+
+/**
+ * Where a thread is attached. `kind` is open-ended so other plugins can add their own anchors
+ * (e.g. `"table-cell"`); well-known kinds use the typed optional fields below.
+ */
+export interface TeamThreadAnchor {
+  kind: "general" | "file" | "paper" | "note" | (string & {});
+  // kind: "file"
+  file?: string;
+  startLine?: number;
+  endLine?: number;
+  elementKind?: string;
+  // kind: "paper"
+  paperId?: string;
+  paperTitle?: string;
+  page?: number;
+  annotationId?: string;
+  rect?: { x: number; y: number; width: number; height: number };
+  // kind: "note"
+  noteId?: string;
+  excerpt?: string;
+  // shared
+  quote?: string;
+  [key: string]: unknown;
+}
+
+export interface TeamMessage {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorKind: TeamActorKind;
+  body: string;
+  /** `ai-draft` marks Pi-generated suggestions so humans can tell them apart. */
+  kind: "message" | "ai-draft";
+  createdAt: string;
+}
+
+export interface TeamThread {
+  id: string;
+  kind: TeamThreadKind;
+  title: string;
+  status: TeamThreadStatus;
+  anchor: TeamThreadAnchor;
+  assigneeId?: string;
+  tags: string[];
+  messages: TeamMessage[];
+  createdAt: string;
+  updatedAt: string;
+  resolvedAt?: string;
+  meta?: Record<string, unknown>;
+}
+
+export interface TeamThreadDraft {
+  kind: TeamThreadKind;
+  title?: string;
+  body: string;
+  anchor?: TeamThreadAnchor;
+  assigneeId?: string;
+  tags?: string[];
+  meta?: Record<string, unknown>;
+}
+
+export interface TeamThreadsService {
+  list(filter?: {
+    kind?: TeamThreadKind;
+    status?: TeamThreadStatus;
+    paperId?: string;
+    file?: string;
+    assigneeId?: string;
+  }): Promise<TeamThread[]>;
+  get(id: string): Promise<TeamThread | null>;
+  create(draft: TeamThreadDraft, actor?: TeamActor): Promise<TeamThread>;
+  reply(id: string, body: string, actor?: TeamActor): Promise<TeamThread | null>;
+  setStatus(id: string, status: TeamThreadStatus, actor?: TeamActor): Promise<TeamThread | null>;
+}
+
+export interface TeamActivityEntry {
+  id: string;
+  at: string;
+  /** Dotted verb such as `thread.created`, `file.saved`, `compile.done`, `remote.write`. */
+  type: string;
+  summary: string;
+  actorId?: string;
+  actorName?: string;
+  /** Originating plugin id (the one that recorded the entry). */
+  source: string;
+  meta?: Record<string, unknown>;
+}
+
+export interface TeamFeedService {
+  record(entry: Omit<TeamActivityEntry, "id" | "at" | "source"> & { source?: string; at?: string }): Promise<TeamActivityEntry | null>;
+  list(opts?: { limit?: number; type?: string }): Promise<TeamActivityEntry[]>;
+}
+
+/** Public view of a remote visitor session (never contains cookie/token material). */
+export interface RemoteSessionView {
+  id: string;
+  codeId: string;
+  codeLabel: string;
+  deviceLabel: string;
+  ip: string;
+  createdAt: number;
+  lastSeenAt: number;
+  expiresAt: number;
+  active: boolean;
+}
+
+export interface RemoteIssuedCode {
+  id: string;
+  code: string;
+  label: string;
+  expiresAt: number;
+  maxUses: number | null;
+  magicLink: string | null;
+}
+
+/** Service `remote.access` — provided by `remote-access`, consumed softly by any collaboration plugin. */
+export interface RemoteAccessService {
+  getStatus(): { running: boolean; baseUrl: string | null };
+  issueCode(opts?: { label?: string; ttlMinutes?: number; maxUses?: number | null }): RemoteIssuedCode;
+  revokeCode(codeId: string, opts?: { revokeSessions?: boolean }): boolean;
+  getSession(sessionId: string): RemoteSessionView | null;
+  listSessions(): RemoteSessionView[];
+  revokeSession(sessionId: string): boolean;
+}
+
+export interface RemoteAuthorizeDenial {
+  pluginId: string;
+  reason: string;
+  code?: string;
+  status?: number;
+}
+
+/**
+ * Payload of pipe `remote:authorize`. `remote-access` runs it for every authenticated
+ * remote request (HTTP + WebSocket upgrade) AFTER its own checks passed; any plugin may
+ * push a denial. Pipes are restrictive-only: a plugin cannot widen access this way.
+ */
+export interface RemoteAuthorizePayload {
+  method: string;
+  pathname: string;
+  search: string;
+  session: RemoteSessionView;
+  denials: RemoteAuthorizeDenial[];
+}
+
 export * from "./latex-semantics.ts";

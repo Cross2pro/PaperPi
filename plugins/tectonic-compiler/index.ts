@@ -338,6 +338,18 @@ export const paperpi = definePaperPiSurface({
   },
 
   setup(api, ctx) {
+    // Permission declaration for Team Hub (dormant when it is absent)
+    api.contribute("team.permissions", {
+      id: "compile-permission",
+      priority: 50,
+      data: {
+        id: "write.compile",
+        label: "Compile",
+        group: "Write",
+        routes: [{ method: "POST", pattern: "/api/p/tectonic-compiler/compile" }],
+      },
+    });
+
     const readSettings = (): CompilerSettings => {
       const saved = ctx.getPluginSettings<Partial<CompilerSettings>>();
       return {

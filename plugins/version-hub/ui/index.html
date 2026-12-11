@@ -1,0 +1,1503 @@
+<!doctype html>
+<html lang="en" data-i18n-title="PaperPi · Version History">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PaperPi · Version History</title>
+<script src="/api/surface-i18n.js"></script>
+<script src="/api/surface-theme.js"></script>
+<style>
+  :root {
+    --bg-chrome: #F9F8F6;
+    --bg-card: #FFFFFF;
+    --bg-rail: #F3F1EC;
+    --bg-subtle: #FAF9F7;
+    --bg-hover: #E8E5DE;
+    --bg-input: #FDFCFB;
+    --border: #E7E5E0;
+    --border-strong: #D6D3CC;
+    --ink: #1A1A1A;
+    --muted: #6B6862;
+    --accent: #2B4C7E;
+    --accent-hover: #223D66;
+    --accent-fg: #FFFFFF;
+    --accent-soft: #EEF3F9;
+    --accent-border: #D4DFEE;
+    --ok-bg: #ECFDF3;
+    --ok-ink: #166534;
+    --warn-bg: #FEF6E7;
+    --warn-ink: #9A5B13;
+    --status-error-bg: #FDECEC;
+    --status-error-fg: #B42318;
+    --diff-add-bg: #ECFDF3;
+    --diff-add-line: #DCFCE7;
+    --diff-add-word: #BBF7D0;
+    --diff-add-ink: #14532D;
+    --diff-rem-bg: #FEF2F2;
+    --diff-rem-line: #FEE2E2;
+    --diff-rem-word: #FECACA;
+    --diff-rem-ink: #7F1D1D;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; width: 100%;
+    background: var(--bg-chrome);
+    color: var(--ink);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+  .shell { display: flex; flex-direction: column; height: 100%; width: 100%; overflow: hidden; }
+  .topbar {
+    padding: 9px 14px; border-bottom: 1px solid var(--border);
+    background: var(--bg-card); display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; flex-wrap: wrap; flex-shrink: 0;
+  }
+  .topbar-left, .topbar-right { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .pill-tabs { display: inline-flex; gap: 4px; }
+  .pill-tab {
+    border: 1px solid var(--border); background: var(--bg-subtle); color: var(--muted);
+    border-radius: 999px; padding: 3px 10px; font-size: 11.5px; font-weight: 500; cursor: pointer;
+  }
+  .pill-tab:hover { color: var(--ink); background: var(--bg-hover); }
+  .pill-tab.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); font-weight: 600; }
+
+  .search-input, .input {
+    border: 1px solid var(--border); background: var(--bg-input); color: var(--ink);
+    border-radius: 6px; padding: 5px 9px; font-size: 12px; outline: none; font-family: inherit;
+  }
+  .search-input { min-width: 190px; }
+  .search-input:focus, .input:focus, .textarea:focus { border-color: var(--accent); }
+  .textarea {
+    width: 100%; min-height: 58px; resize: vertical;
+    border: 1px solid var(--border); background: var(--bg-input); color: var(--ink);
+    border-radius: 6px; padding: 7px 9px; font-size: 12px; outline: none; font-family: inherit;
+  }
+
+  .btn {
+    border: 1px solid var(--border-strong); background: var(--bg-card); color: var(--ink);
+    border-radius: 6px; padding: 5px 10px; font-size: 11.5px; font-weight: 500; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px; text-decoration: none;
+  }
+  .btn:hover { background: var(--bg-subtle); }
+  .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  .btn-primary { border-color: var(--accent); background: var(--accent); color: var(--accent-fg); }
+  .btn-primary:hover { background: var(--accent-hover); }
+  .btn-xs { padding: 3px 8px; font-size: 11px; }
+  .btn-danger:hover { color: var(--status-error-fg); background: var(--status-error-bg); border-color: transparent; }
+
+  .workspace { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+  .timeline-rail {
+    width: 310px; min-width: 240px; max-width: 380px; flex-shrink: 0;
+    background: var(--bg-rail); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .rail-header {
+    padding: 10px 12px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted);
+  }
+  .rail-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 7px; }
+
+  .snap-card {
+    border: 1px solid var(--border); background: var(--bg-card); border-radius: 8px;
+    padding: 9px 10px; cursor: pointer; display: flex; flex-direction: column; gap: 5px;
+    text-align: left; transition: border-color 0.12s, background 0.12s;
+  }
+  .snap-card:hover { border-color: var(--border-strong); background: var(--bg-subtle); }
+  .snap-card.active { border-color: var(--accent); background: var(--accent-soft); }
+  .snap-card.auto-item { background: var(--bg-subtle); border-style: dashed; }
+  .snap-card.auto-item.active { background: var(--accent-soft); border-style: solid; }
+
+  .snap-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .snap-label { font-size: 12.5px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .snap-time { font-size: 10.5px; color: var(--muted); flex-shrink: 0; }
+  .snap-summary { font-size: 11px; color: var(--muted); line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 600;
+    border: 1px solid var(--border); background: var(--bg-subtle); color: var(--muted);
+  }
+  .badge-tag { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+  .badge-checkpoint { background: var(--bg-card); color: var(--ink); border-color: var(--border-strong); }
+  .badge-guard { background: var(--warn-bg); color: var(--warn-ink); border-color: transparent; }
+  .badge-ok { background: var(--ok-bg); color: var(--ok-ink); border-color: transparent; }
+  .badge-err { background: var(--status-error-bg); color: var(--status-error-fg); border-color: transparent; }
+
+  .auto-group {
+    border: 1px dashed var(--border-strong); background: var(--bg-subtle); border-radius: 8px;
+    overflow: hidden;
+  }
+  .auto-group-header {
+    width: 100%; border: 0; background: transparent; padding: 8px 10px; cursor: pointer;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 11.5px; color: var(--muted); text-align: left;
+  }
+  .auto-group-header:hover { background: var(--bg-hover); color: var(--ink); }
+  .auto-group-items { padding: 0 8px 8px; display: flex; flex-direction: column; gap: 5px; }
+
+  .inspector { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--bg-chrome); }
+  .banner {
+    margin: 10px 14px 0; font-size: 11.5px; padding: 7px 11px; border-radius: 6px;
+    background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border);
+    display: none; align-items: center; justify-content: space-between;
+  }
+  .banner.show { display: flex; }
+  .banner.warn { background: var(--warn-bg); color: var(--warn-ink); border-color: transparent; }
+
+  .inspector-header {
+    padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--bg-card);
+    display: flex; flex-direction: column; gap: 8px; flex-shrink: 0;
+  }
+  .inspector-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .inspector-title { font-size: 15px; font-weight: 600; margin: 0; color: var(--ink); }
+  .inspector-sub { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+  .inspector-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+  .tag-pill {
+    display: inline-flex; align-items: center; gap: 4px;
+    background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border);
+    border-radius: 999px; padding: 2px 8px; font-size: 11px; font-weight: 600;
+  }
+  .tag-rm {
+    border: 0; background: transparent; color: inherit; cursor: pointer;
+    padding: 0 2px; font-size: 12px; line-height: 1; opacity: 0.75;
+  }
+  .tag-rm:hover { opacity: 1; }
+
+  .domain-tabs {
+    display: flex; align-items: center; gap: 4px; padding: 0 16px;
+    border-bottom: 1px solid var(--border); background: var(--bg-card); flex-shrink: 0; overflow-x: auto;
+  }
+  .domain-tab {
+    border: 0; border-bottom: 2px solid transparent; background: transparent;
+    padding: 8px 10px; font-size: 12px; font-weight: 500; color: var(--muted); cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  }
+  .domain-tab:hover { color: var(--ink); }
+  .domain-tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+
+  .inspector-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .subtoolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+
+  .diff-card {
+    background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
+  }
+  .diff-card-head {
+    padding: 8px 12px; background: var(--bg-subtle); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  }
+  .diff-hunk-head {
+    padding: 4px 12px; font-size: 11px; color: var(--muted); background: var(--bg-rail);
+    border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between;
+  }
+  .diff-table { width: 100%; border-collapse: collapse; font-size: 11.5px; line-height: 1.5; }
+  .diff-table td { padding: 1px 8px; vertical-align: top; white-space: pre-wrap; word-break: break-word; }
+  .diff-ln { width: 42px; text-align: right; color: var(--muted); user-select: none; border-right: 1px solid var(--border); font-size: 10.5px; }
+  .diff-sign { width: 18px; text-align: center; user-select: none; font-weight: 600; }
+  .diff-line-add { background: var(--diff-add-bg); color: var(--diff-add-ink); }
+  .diff-line-add .diff-ln { background: var(--diff-add-line); }
+  .diff-line-rem { background: var(--diff-rem-bg); color: var(--diff-rem-ink); }
+  .diff-line-rem .diff-ln { background: var(--diff-rem-line); }
+  .seg-add { background: var(--diff-add-word); border-radius: 2px; padding: 0 1px; }
+  .seg-rem { background: var(--diff-rem-word); border-radius: 2px; padding: 0 1px; text-decoration: line-through; }
+
+  .item-card {
+    background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px;
+    padding: 11px 13px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .item-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .item-title { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+  .item-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .item-body { font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; color: var(--ink); }
+  .item-thumb { max-width: 100%; max-height: 190px; border-radius: 6px; border: 1px solid var(--border); align-self: flex-start; background: #fff; }
+  .item-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding-top: 6px; border-top: 1px solid var(--border); }
+
+  .empty {
+    text-align: center; padding: 36px 20px; color: var(--muted); font-size: 12.5px; line-height: 1.6;
+    background: var(--bg-card); border: 1px dashed var(--border-strong); border-radius: 8px;
+  }
+
+  .pdf-frame { width: 100%; height: 100%; min-height: 460px; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(20, 20, 20, 0.35);
+    display: none; align-items: center; justify-content: center; padding: 16px; z-index: 60;
+  }
+  .modal-backdrop.show { display: flex; }
+  .modal {
+    width: 100%; max-width: 440px; background: var(--bg-card); border: 1px solid var(--border-strong);
+    border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 12px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.14);
+  }
+  .modal h3 { margin: 0; font-size: 14.5px; }
+  .modal-row { display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .domain-check {
+    display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px;
+    border: 1px solid var(--border); border-radius: 7px; background: var(--bg-subtle); cursor: pointer;
+  }
+  .domain-check input { margin-top: 2px; }
+  .notice-box {
+    font-size: 11.5px; line-height: 1.5; padding: 8px 10px; border-radius: 6px;
+    background: var(--ok-bg); color: var(--ok-ink);
+  }
+
+  @media (max-width: 780px) {
+    .workspace { flex-direction: column; }
+    .timeline-rail { width: 100%; max-width: none; max-height: 40vh; border-right: 0; border-bottom: 1px solid var(--border); }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="pill-tabs" id="kind-tabs">
+        <button type="button" class="pill-tab active" data-kind="all" data-i18n="All">All</button>
+        <button type="button" class="pill-tab" data-kind="milestones" data-i18n="Milestones & Tags">Milestones & Tags</button>
+        <button type="button" class="pill-tab" data-kind="checkpoint" data-i18n="Checkpoints">Checkpoints</button>
+      </div>
+      <input
+        id="search-input"
+        class="search-input"
+        data-i18n-placeholder="Search versions, tags, or changes…"
+        placeholder="Search versions, tags, or changes…"
+      />
+    </div>
+    <div class="topbar-right">
+      <button type="button" class="btn" id="btn-new-checkpoint" data-i18n="+ Checkpoint">+ Checkpoint</button>
+      <button type="button" class="btn btn-primary" id="btn-new-tag" data-i18n="+ Tag Version">+ Tag Version</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside class="timeline-rail">
+      <div class="rail-header">
+        <span data-i18n="Timeline">Timeline</span>
+        <span class="mono" id="rail-count">0 snapshots</span>
+      </div>
+      <div class="rail-list" id="timeline-list"></div>
+    </aside>
+
+    <main class="inspector">
+      <div id="toast-banner" class="banner"></div>
+      <div id="inspector-root" style="display:flex;flex-direction:column;height:100%;min-height:0;"></div>
+    </main>
+  </div>
+</div>
+
+<!-- Create Checkpoint / Tag Modal -->
+<div id="create-modal" class="modal-backdrop">
+  <form class="modal" id="create-form">
+    <h3 id="create-modal-title">+ Checkpoint</h3>
+    <div class="modal-row" id="create-tag-row" style="display:none;">
+      <label for="create-tag-input" data-i18n="Tag name (e.g. v1.0-draft, advisor-review)">Tag name (e.g. v1.0-draft, advisor-review)</label>
+      <input id="create-tag-input" class="input" placeholder="v1.0-draft" />
+    </div>
+    <div class="modal-row">
+      <label for="create-label-input" data-i18n="Version label">Version label</label>
+      <input id="create-label-input" class="input" placeholder="Draft checkpoint" />
+    </div>
+    <div class="modal-row">
+      <label for="create-desc-input" data-i18n="Optional description or milestone notes…">Optional description or milestone notes…</label>
+      <textarea id="create-desc-input" class="textarea"></textarea>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn" id="create-cancel" data-i18n="Cancel">Cancel</button>
+      <button type="submit" class="btn btn-primary" id="create-submit" data-i18n="Save">Save</button>
+    </div>
+  </form>
+</div>
+
+<!-- Restore Version Modal -->
+<div id="restore-modal" class="modal-backdrop">
+  <form class="modal" id="restore-form">
+    <h3 data-i18n="Select domains to restore">Select domains to restore</h3>
+    <div class="notice-box" data-i18n="A safety checkpoint of your current workspace will be saved automatically before restoring.">
+      A safety checkpoint of your current workspace will be saved automatically before restoring.
+    </div>
+    <div id="restore-domains-list" style="display:flex;flex-direction:column;gap:7px;"></div>
+    <label style="display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--muted);cursor:pointer;">
+      <input type="checkbox" id="restore-clean-extra" />
+      <span data-i18n="Clean up extra manuscript files added after this version">Clean up extra manuscript files added after this version</span>
+    </label>
+    <div class="modal-actions">
+      <button type="button" class="btn" id="restore-cancel" data-i18n="Cancel">Cancel</button>
+      <button type="submit" class="btn btn-primary" id="restore-submit" data-i18n="Confirm Restore">Confirm Restore</button>
+    </div>
+  </form>
+</div>
+
+<script>
+(function () {
+  const tx = (s) => (window.PaperPiI18n ? window.PaperPiI18n.tx(s) : s);
+
+  const state = {
+    snapshots: [],
+    groups: [],
+    participants: [],
+    kindFilter: "all",
+    query: "",
+    expandedGroups: new Set(),
+    selectedId: null,
+    inspected: null,
+    diffAgainst: "current",
+    diffData: null,
+    activeDomainTab: "manuscript",
+    itemStatusFilter: "all",
+    addingTag: false,
+    createKind: "checkpoint",
+  };
+
+  function showToast(msg, warn) {
+    const el = document.getElementById("toast-banner");
+    if (!msg) {
+      el.classList.remove("show", "warn");
+      el.textContent = "";
+      return;
+    }
+    el.textContent = msg;
+    el.className = "banner show" + (warn ? " warn" : "");
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => el.classList.remove("show"), 3200);
+  }
+
+  function formatTime(iso) {
+    try {
+      return new Date(iso).toLocaleString([], {
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    } catch {
+      return iso || "";
+    }
+  }
+
+  function triggerLabel(trigger) {
+    if (trigger === "before-rewrite") return tx("Before AI Rewrite");
+    if (trigger === "before-delete") return tx("Before Delete");
+    if (trigger === "before-resolve") return tx("Before Resolve");
+    if (trigger === "before-restore") return tx("Before Restore");
+    return "";
+  }
+
+  function isSafetyTrigger(trigger) {
+    return (
+      trigger === "before-rewrite" ||
+      trigger === "before-delete" ||
+      trigger === "before-resolve" ||
+      trigger === "before-restore"
+    );
+  }
+
+  async function loadSnapshots() {
+    const qs = new URLSearchParams();
+    if (state.kindFilter !== "all") qs.set("kind", state.kindFilter);
+    if (state.query.trim()) qs.set("q", state.query.trim());
+    const res = await fetch(`/api/p/version-hub/snapshots?${qs.toString()}`);
+    const data = await res.json();
+    state.snapshots = Array.isArray(data.snapshots) ? data.snapshots : [];
+    state.groups = Array.isArray(data.groups) ? data.groups : [];
+    state.participants = Array.isArray(data.participants) ? data.participants : [];
+
+    if (!state.selectedId && state.snapshots.length > 0) {
+      state.selectedId = state.snapshots[0].id;
+    } else if (
+      state.selectedId &&
+      !state.snapshots.some((s) => s.id === state.selectedId)
+    ) {
+      state.selectedId = state.snapshots[0]?.id || null;
+    }
+    renderTimeline();
+    if (state.selectedId) {
+      await loadInspected(state.selectedId);
+    } else {
+      state.inspected = null;
+      state.diffData = null;
+      renderInspector();
+    }
+  }
+
+  async function loadInspected(snapshotId) {
+    const [inspectRes, diffRes] = await Promise.all([
+      fetch(`/api/p/version-hub/snapshots/${encodeURIComponent(snapshotId)}`),
+      fetch(
+        `/api/p/version-hub/snapshots/${encodeURIComponent(snapshotId)}/diff?against=${encodeURIComponent(state.diffAgainst)}`,
+      ),
+    ]);
+    if (!inspectRes.ok) {
+      state.inspected = null;
+      state.diffData = null;
+      renderInspector();
+      return;
+    }
+    state.inspected = await inspectRes.json();
+    state.diffData = diffRes.ok ? await diffRes.json() : null;
+
+    const manifest = state.inspected.snapshot;
+    const domainIds = Object.keys(manifest.participants || {});
+    if (
+      state.activeDomainTab !== "pdf" &&
+      !domainIds.includes(state.activeDomainTab)
+    ) {
+      state.activeDomainTab = domainIds[0] || "manuscript";
+    }
+    if (state.activeDomainTab === "pdf" && !manifest.hasArchivedPdf) {
+      state.activeDomainTab = domainIds[0] || "manuscript";
+    }
+    renderInspector();
+  }
+
+  function createSnapshotCard(snap, isAutoInside) {
+    const card = document.createElement("button");
+    card.type = "button";
+    const isActive = state.selectedId === snap.id;
+    card.className =
+      "snap-card" +
+      (snap.kind === "auto" && !isSafetyTrigger(snap.trigger) ? " auto-item" : "") +
+      (isActive ? " active" : "");
+
+    const top = document.createElement("div");
+    top.className = "snap-top";
+    const title = document.createElement("span");
+    title.className = "snap-label";
+    title.textContent = snap.label;
+    const tm = document.createElement("span");
+    tm.className = "snap-time mono";
+    tm.textContent = formatTime(snap.createdAt);
+    top.appendChild(title);
+    top.appendChild(tm);
+    card.appendChild(top);
+
+    const badges = document.createElement("div");
+    badges.className = "badge-row";
+    for (const tag of snap.tags || []) {
+      const b = document.createElement("span");
+      b.className = "badge badge-tag";
+      b.textContent = tag;
+      badges.appendChild(b);
+    }
+    if (snap.kind === "checkpoint") {
+      const b = document.createElement("span");
+      b.className = "badge badge-checkpoint";
+      b.textContent = tx("Checkpoint");
+      badges.appendChild(b);
+    } else if (isSafetyTrigger(snap.trigger)) {
+      const b = document.createElement("span");
+      b.className = "badge badge-guard";
+      b.textContent = triggerLabel(snap.trigger) || tx("Safety Guard");
+      badges.appendChild(b);
+    } else if (snap.kind === "auto" && !isAutoInside && (snap.tags || []).length === 0) {
+      const b = document.createElement("span");
+      b.className = "badge";
+      b.textContent = tx("Auto-Save");
+      badges.appendChild(b);
+    }
+    if (snap.compiled) {
+      const b = document.createElement("span");
+      b.className = "badge badge-ok";
+      b.textContent = tx("Compiled");
+      badges.appendChild(b);
+    }
+    if (snap.hasArchivedPdf) {
+      const b = document.createElement("span");
+      b.className = "badge badge-tag";
+      b.textContent = tx("PDF Archived");
+      badges.appendChild(b);
+    }
+    if (badges.childNodes.length > 0) {
+      card.appendChild(badges);
+    }
+
+    if (snap.summaryHeadline) {
+      const sum = document.createElement("div");
+      sum.className = "snap-summary";
+      sum.textContent = tx(snap.summaryHeadline);
+      card.appendChild(sum);
+    }
+
+    card.onclick = () => {
+      state.selectedId = snap.id;
+      state.addingTag = false;
+      renderTimeline();
+      void loadInspected(snap.id);
+    };
+    return card;
+  }
+
+  function renderTimeline() {
+    const cnt = state.snapshots.length;
+    document.getElementById("rail-count").textContent = tx(
+      `${cnt} ${cnt === 1 ? "snapshot" : "snapshots"}`,
+    );
+    const list = document.getElementById("timeline-list");
+    list.innerHTML = "";
+
+    if (state.groups.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = tx(
+        "Save your first checkpoint or edit a file to start the timeline. Reading a folder stays strictly read-only until you save.",
+      );
+      list.appendChild(empty);
+      return;
+    }
+
+    for (const item of state.groups) {
+      if (item.type === "snapshot") {
+        list.appendChild(createSnapshotCard(item.snapshot, false));
+      } else if (item.type === "auto-group") {
+        const box = document.createElement("div");
+        box.className = "auto-group";
+        const expanded = state.expandedGroups.has(item.id);
+        const head = document.createElement("button");
+        head.type = "button";
+        head.className = "auto-group-header";
+
+        const left = document.createElement("span");
+        left.textContent = tx(`Auto-saved ${item.count} ${item.count === 1 ? "time" : "times"}`);
+        const right = document.createElement("span");
+        right.className = "mono";
+        right.textContent = `${expanded ? "▾" : "▸"} ${formatTime(item.toAt)}`;
+        head.appendChild(left);
+        head.appendChild(right);
+
+        head.onclick = () => {
+          if (expanded) state.expandedGroups.delete(item.id);
+          else state.expandedGroups.add(item.id);
+          if (!expanded && item.latestId) {
+            state.selectedId = item.latestId;
+            void loadInspected(item.latestId);
+          }
+          renderTimeline();
+        };
+        box.appendChild(head);
+
+        if (expanded) {
+          const inner = document.createElement("div");
+          inner.className = "auto-group-items";
+          for (const sub of item.entries) {
+            inner.appendChild(createSnapshotCard(sub, true));
+          }
+          box.appendChild(inner);
+        }
+        list.appendChild(box);
+      }
+    }
+  }
+
+  function renderManuscriptTab(container, manifest, rec) {
+    const bar = document.createElement("div");
+    bar.className = "subtoolbar";
+
+    const modeTabs = document.createElement("div");
+    modeTabs.className = "pill-tabs";
+    [
+      { id: "current", label: tx("vs Current") },
+      { id: "prev", label: tx("vs Previous") },
+    ].forEach((m) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pill-tab" + (state.diffAgainst === m.id ? " active" : "");
+      btn.textContent = m.label;
+      btn.onclick = () => {
+        state.diffAgainst = m.id;
+        void loadInspected(manifest.id);
+      };
+      modeTabs.appendChild(btn);
+    });
+    bar.appendChild(modeTabs);
+
+    const compareActionsWrap = document.createElement("div");
+    compareActionsWrap.style.display = "flex";
+    compareActionsWrap.style.gap = "6px";
+    compareActionsWrap.style.flexWrap = "wrap";
+    const compareActions = state.inspected?.slots?.compareActions || [];
+    for (const item of compareActions) {
+      const data = item.data || {};
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn-xs";
+      btn.textContent = tx(data.label || item.id);
+      if (data.tooltip) btn.title = tx(data.tooltip);
+      btn.onclick = async () => {
+        if (!data.route) return;
+        const r = await fetch(data.route, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            snapshotId: manifest.id,
+            against: state.diffAgainst,
+            diff: state.diffData,
+          }),
+        });
+        const out = await r.json().catch(() => ({}));
+        showToast(out.message || tx(data.label || item.id));
+      };
+      compareActionsWrap.appendChild(btn);
+    }
+    bar.appendChild(compareActionsWrap);
+    container.appendChild(bar);
+
+    const pDiff = state.diffData?.participants?.manuscript;
+    const fileDiffs = pDiff?.fileDiffs || [];
+
+    if (fileDiffs.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = tx("No text changes in this comparison.");
+      container.appendChild(empty);
+    } else {
+      for (const fd of fileDiffs) {
+        const card = document.createElement("div");
+        card.className = "diff-card";
+
+        const head = document.createElement("div");
+        head.className = "diff-card-head";
+
+        const left = document.createElement("div");
+        left.style.display = "flex";
+        left.style.alignItems = "center";
+        left.style.gap = "7px";
+        left.style.flexWrap = "wrap";
+
+        const pathEl = document.createElement("span");
+        pathEl.className = "mono";
+        pathEl.style.fontWeight = "600";
+        pathEl.style.fontSize = "12px";
+        pathEl.textContent = fd.path;
+        left.appendChild(pathEl);
+
+        const stBadge = document.createElement("span");
+        stBadge.className =
+          "badge " +
+          (fd.status === "added"
+            ? "badge-ok"
+            : fd.status === "removed"
+              ? "badge-err"
+              : "badge-tag");
+        stBadge.textContent =
+          fd.status === "added"
+            ? tx("Added")
+            : fd.status === "removed"
+              ? tx("Removed")
+              : tx("Modified");
+        left.appendChild(stBadge);
+
+        if (fd.addedLines || fd.removedLines) {
+          const counts = document.createElement("span");
+          counts.className = "mono";
+          counts.style.fontSize = "11px";
+          counts.style.color = "var(--muted)";
+          counts.textContent = `+${fd.addedLines} / -${fd.removedLines}`;
+          left.appendChild(counts);
+        }
+
+        for (const sec of fd.affectedSections || []) {
+          const sb = document.createElement("span");
+          sb.className = "badge";
+          sb.textContent = `§ ${sec}`;
+          left.appendChild(sb);
+        }
+
+        head.appendChild(left);
+
+        const archivedHasFile = (rec.items || []).some((i) => i.id === fd.path);
+        if (archivedHasFile) {
+          const recBtn = document.createElement("button");
+          recBtn.type = "button";
+          recBtn.className = "btn btn-xs";
+          recBtn.textContent = tx("Recover File");
+          recBtn.onclick = async () => {
+            const r = await fetch(
+              `/api/p/version-hub/snapshots/${encodeURIComponent(manifest.id)}/recover-item`,
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  participantId: "manuscript",
+                  itemId: fd.path,
+                }),
+              },
+            );
+            const out = await r.json().catch(() => ({}));
+            showToast(out.message || tx(`Recovered file ${fd.path}`), !r.ok);
+            window.parent?.postMessage({ type: "paperpi:refresh" }, window.location.origin);
+            await loadInspected(manifest.id);
+          };
+          head.appendChild(recBtn);
+        }
+
+        card.appendChild(head);
+
+        if (!fd.hunks || fd.hunks.length === 0) {
+          const binInfo = document.createElement("div");
+          binInfo.style.padding = "10px 12px";
+          binInfo.style.fontSize = "11.5px";
+          binInfo.style.color = "var(--muted)";
+          binInfo.textContent = tx("Binary or image file");
+          card.appendChild(binInfo);
+        } else {
+          for (const hunk of fd.hunks) {
+            if (hunk.section) {
+              const hHead = document.createElement("div");
+              hHead.className = "diff-hunk-head mono";
+              hHead.textContent = `§ ${hunk.section} (L${hunk.newStart})`;
+              card.appendChild(hHead);
+            }
+            const table = document.createElement("table");
+            table.className = "diff-table mono";
+            const tbody = document.createElement("tbody");
+
+            for (const line of hunk.lines) {
+              const tr = document.createElement("tr");
+              if (line.kind === "add") tr.className = "diff-line-add";
+              else if (line.kind === "remove") tr.className = "diff-line-rem";
+
+              const tdOld = document.createElement("td");
+              tdOld.className = "diff-ln";
+              tdOld.textContent = line.oldLine != null ? String(line.oldLine) : "";
+
+              const tdNew = document.createElement("td");
+              tdNew.className = "diff-ln";
+              tdNew.textContent = line.newLine != null ? String(line.newLine) : "";
+
+              const tdSign = document.createElement("td");
+              tdSign.className = "diff-sign";
+              tdSign.textContent =
+                line.kind === "add" ? "+" : line.kind === "remove" ? "-" : " ";
+
+              const tdText = document.createElement("td");
+              if (Array.isArray(line.segments) && line.segments.length > 0) {
+                for (const seg of line.segments) {
+                  if (seg.kind === "same") {
+                    tdText.appendChild(document.createTextNode(seg.text));
+                  } else {
+                    const span = document.createElement("span");
+                    span.className = seg.kind === "add" ? "seg-add" : "seg-rem";
+                    span.textContent = seg.text;
+                    tdText.appendChild(span);
+                  }
+                }
+              } else {
+                tdText.textContent = line.text;
+              }
+
+              tr.appendChild(tdOld);
+              tr.appendChild(tdNew);
+              tr.appendChild(tdSign);
+              tr.appendChild(tdText);
+              tbody.appendChild(tr);
+            }
+
+            table.appendChild(tbody);
+            card.appendChild(table);
+          }
+        }
+        container.appendChild(card);
+      }
+    }
+
+    // Archived files browser (so unchanged files can also be inspected/recovered)
+    const filesHeader = document.createElement("div");
+    filesHeader.style.fontSize = "11.5px";
+    filesHeader.style.fontWeight = "600";
+    filesHeader.style.color = "var(--muted)";
+    filesHeader.style.marginTop = "4px";
+    const fileItems = rec.items || [];
+    filesHeader.textContent = `${tx(rec.meta.label)} · ${tx(`${fileItems.length} ${fileItems.length === 1 ? "file" : "files"}`)}`;
+    container.appendChild(filesHeader);
+
+    const statusMap = state.inspected?.statusesByParticipant?.manuscript || {};
+    for (const item of fileItems) {
+      const card = document.createElement("div");
+      card.className = "item-card";
+      const head = document.createElement("div");
+      head.className = "item-head";
+      const left = document.createElement("div");
+      const title = document.createElement("div");
+      title.className = "item-title mono";
+      title.textContent = item.title;
+      const sub = document.createElement("div");
+      sub.className = "item-sub";
+      sub.textContent = item.subtitle || "";
+      left.appendChild(title);
+      left.appendChild(sub);
+      head.appendChild(left);
+
+      const right = document.createElement("div");
+      right.style.display = "flex";
+      right.style.alignItems = "center";
+      right.style.gap = "6px";
+      const st = statusMap[item.id];
+      if (st) {
+        const b = document.createElement("span");
+        b.className =
+          "badge " +
+          (st.currentStatus === "deleted"
+            ? "badge-err"
+            : st.currentStatus === "modified"
+              ? "badge-tag"
+              : "");
+        b.textContent = tx(st.label || st.currentStatus);
+        right.appendChild(b);
+      }
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn-xs";
+      btn.textContent = tx("Recover File");
+      btn.onclick = async () => {
+        const r = await fetch(
+          `/api/p/version-hub/snapshots/${encodeURIComponent(manifest.id)}/recover-item`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              participantId: "manuscript",
+              itemId: item.id,
+            }),
+          },
+        );
+        const out = await r.json().catch(() => ({}));
+        showToast(out.message || tx(`Recovered file ${item.id}`), !r.ok);
+        window.parent?.postMessage({ type: "paperpi:refresh" }, window.location.origin);
+        await loadInspected(manifest.id);
+      };
+      right.appendChild(btn);
+      head.appendChild(right);
+      card.appendChild(head);
+      container.appendChild(card);
+    }
+  }
+
+  function renderParticipantTab(container, manifest, pid, rec) {
+    const isPluginActive = (state.inspected?.activeParticipants || []).includes(pid);
+    if (!isPluginActive) {
+      const notice = document.createElement("div");
+      notice.className = "banner show warn";
+      notice.style.margin = "0";
+      notice.textContent = tx("Plugin currently disabled (read-only view)");
+      container.appendChild(notice);
+    }
+
+    const statusMap = state.inspected?.statusesByParticipant?.[pid] || {};
+    const bar = document.createElement("div");
+    bar.className = "subtoolbar";
+
+    const filterTabs = document.createElement("div");
+    filterTabs.className = "pill-tabs";
+    [
+      { id: "all", label: tx("All Items") },
+      { id: "deleted", label: tx("Deleted in current") },
+      { id: "resolved", label: tx("Resolved in current") },
+      { id: "modified", label: tx("Modified in current") },
+    ].forEach((f) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pill-tab" + (state.itemStatusFilter === f.id ? " active" : "");
+      btn.textContent = f.label;
+      btn.onclick = () => {
+        state.itemStatusFilter = f.id;
+        renderInspector();
+      };
+      filterTabs.appendChild(btn);
+    });
+    bar.appendChild(filterTabs);
+    container.appendChild(bar);
+
+    const items = (rec.items || []).filter((item) => {
+      if (state.itemStatusFilter === "all") return true;
+      const st = statusMap[item.id]?.currentStatus || "present";
+      return st === state.itemStatusFilter;
+    });
+
+    if (items.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = tx("No items archived in this domain.");
+      container.appendChild(empty);
+      return;
+    }
+
+    const assetByKey = new Map((rec.assets || []).map((a) => [a.key, a]));
+
+    for (const item of items) {
+      const card = document.createElement("div");
+      card.className = "item-card";
+
+      const head = document.createElement("div");
+      head.className = "item-head";
+
+      const left = document.createElement("div");
+      const title = document.createElement("div");
+      title.className = "item-title";
+      title.textContent = item.title;
+      left.appendChild(title);
+      if (item.subtitle) {
+        const sub = document.createElement("div");
+        sub.className = "item-sub";
+        sub.textContent = item.subtitle;
+        left.appendChild(sub);
+      }
+      head.appendChild(left);
+
+      const st = statusMap[item.id];
+      const badgeWrap = document.createElement("div");
+      badgeWrap.className = "badge-row";
+      if (item.status) {
+        const sb = document.createElement("span");
+        sb.className = "badge " + (item.status === "resolved" ? "badge-ok" : "badge-tag");
+        sb.textContent = tx(item.status === "resolved" ? "Resolved" : "Open");
+        badgeWrap.appendChild(sb);
+      }
+      if (st) {
+        const curBadge = document.createElement("span");
+        curBadge.className =
+          "badge " +
+          (st.currentStatus === "deleted"
+            ? "badge-err"
+            : st.currentStatus === "resolved"
+              ? "badge-guard"
+              : st.currentStatus === "modified"
+                ? "badge-tag"
+                : "");
+        curBadge.textContent = tx(st.label || st.currentStatus);
+        badgeWrap.appendChild(curBadge);
+      }
+      head.appendChild(badgeWrap);
+      card.appendChild(head);
+
+      if (item.body) {
+        const body = document.createElement("div");
+        body.className = "item-body";
+        body.textContent = item.body;
+        card.appendChild(body);
+      }
+
+      if (item.assetKey) {
+        const asset = assetByKey.get(item.assetKey);
+        if (asset && asset.mimeType.startsWith("image/")) {
+          const img = document.createElement("img");
+          img.className = "item-thumb";
+          img.alt = tx("Selected region");
+          img.src = `/api/p/version-hub/objects/${encodeURIComponent(asset.hash)}?mime=${encodeURIComponent(asset.mimeType)}`;
+          card.appendChild(img);
+        }
+      }
+
+      if (Array.isArray(item.tags) && item.tags.length > 0) {
+        const tagsRow = document.createElement("div");
+        tagsRow.className = "badge-row";
+        for (const tag of item.tags) {
+          const tChip = document.createElement("span");
+          tChip.className = "badge";
+          tChip.textContent = `#${tag}`;
+          tagsRow.appendChild(tChip);
+        }
+        card.appendChild(tagsRow);
+      }
+
+      const foot = document.createElement("div");
+      foot.className = "item-foot";
+
+      const leftBtns = document.createElement("div");
+      leftBtns.style.display = "flex";
+      leftBtns.style.gap = "6px";
+
+      if (isPluginActive && rec.meta?.supportsItemRecovery !== false) {
+        const recBtn = document.createElement("button");
+        recBtn.type = "button";
+        recBtn.className = "btn btn-primary btn-xs";
+        recBtn.textContent = tx(
+          st?.currentStatus === "resolved"
+            ? "Reopen in Current"
+            : "Recover to Current",
+        );
+        recBtn.onclick = async () => {
+          const r = await fetch(
+            `/api/p/version-hub/snapshots/${encodeURIComponent(manifest.id)}/recover-item`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                participantId: pid,
+                itemId: item.id,
+              }),
+            },
+          );
+          const out = await r.json().catch(() => ({}));
+          showToast(out.message || tx("Recover to Current"), !r.ok);
+          window.parent?.postMessage({ type: "paperpi:refresh" }, window.location.origin);
+          await loadInspected(manifest.id);
+        };
+        leftBtns.appendChild(recBtn);
+      }
+
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "btn btn-xs";
+      copyBtn.textContent = tx("Copy Text");
+      copyBtn.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(item.body || item.title);
+          copyBtn.textContent = tx("Copied");
+          setTimeout(() => {
+            copyBtn.textContent = tx("Copy Text");
+          }, 1200);
+        } catch {
+          // ignore
+        }
+      };
+      leftBtns.appendChild(copyBtn);
+      foot.appendChild(leftBtns);
+
+      if (item.timestamp) {
+        const tm = document.createElement("span");
+        tm.className = "mono";
+        tm.style.fontSize = "10.5px";
+        tm.style.color = "var(--muted)";
+        tm.textContent = formatTime(item.timestamp);
+        foot.appendChild(tm);
+      }
+
+      card.appendChild(foot);
+      container.appendChild(card);
+    }
+  }
+
+  function renderInspector() {
+    const root = document.getElementById("inspector-root");
+    root.innerHTML = "";
+
+    if (!state.inspected?.snapshot) {
+      const emptyWrap = document.createElement("div");
+      emptyWrap.style.padding = "16px";
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = tx(
+        "Select a snapshot on the left to inspect changes, archived notes, and comments.",
+      );
+      emptyWrap.appendChild(empty);
+      root.appendChild(emptyWrap);
+      return;
+    }
+
+    const manifest = state.inspected.snapshot;
+
+    // 1. Inspector Header
+    const header = document.createElement("div");
+    header.className = "inspector-header";
+
+    const titleRow = document.createElement("div");
+    titleRow.className = "inspector-title-row";
+
+    const leftInfo = document.createElement("div");
+    const h2 = document.createElement("h2");
+    h2.className = "inspector-title";
+    h2.textContent = manifest.label;
+    leftInfo.appendChild(h2);
+
+    const sub = document.createElement("div");
+    sub.className = "inspector-sub";
+    sub.textContent = `${formatTime(manifest.createdAt)} · ${tx(manifest.summaryHeadline)}`;
+    leftInfo.appendChild(sub);
+
+    if (manifest.description) {
+      const desc = document.createElement("div");
+      desc.className = "inspector-sub";
+      desc.textContent = manifest.description;
+      leftInfo.appendChild(desc);
+    }
+    titleRow.appendChild(leftInfo);
+
+    const actions = document.createElement("div");
+    actions.className = "inspector-actions";
+
+    const restoreBtn = document.createElement("button");
+    restoreBtn.type = "button";
+    restoreBtn.className = "btn btn-primary btn-xs";
+    restoreBtn.textContent = tx("Restore Version…");
+    restoreBtn.onclick = () => openRestoreModal(manifest);
+    actions.appendChild(restoreBtn);
+
+    if (manifest.participants?.manuscript) {
+      const dlLink = document.createElement("a");
+      dlLink.className = "btn btn-xs";
+      dlLink.href = `/api/p/version-hub/snapshots/${encodeURIComponent(manifest.id)}/export.tar.gz`;
+      dlLink.textContent = tx("Download .tar.gz");
+      actions.appendChild(dlLink);
+    }
+
+    const snapActions = state.inspected.slots?.snapshotActions || [];
+    for (const item of snapActions) {
+      const data = item.data || {};
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn-xs";
+      btn.textContent = tx(data.label || item.id);
+      if (data.tooltip) btn.title = tx(data.tooltip);
+      btn.onclick = async () => {
+        if (!data.route) return;
+        const r = await fetch(data.route, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ snapshotId: manifest.id, snapshot: manifest }),
+        });
+        const out = await r.json().catch(() => ({}));
+        showToast(out.message || tx(data.label || item.id), !r.ok);
+      };
+      actions.appendChild(btn);
+    }
+
+    titleRow.appendChild(actions);
+    header.appendChild(titleRow);
+
+    // Tags bar
+    const tagsRow = document.createElement("div");
+    tagsRow.className = "badge-row";
+    for (const tag of manifest.tags || []) {
+      const pill = document.createElement("span");
+      pill.className = "tag-pill";
+      pill.appendChild(document.createTextNode(tag));
+      const rm = document.createElement("button");
+      rm.type = "button";
+      rm.className = "tag-rm";
+      rm.textContent = "×";
+      rm.onclick = async () => {
+        await fetch(
+          `/api/p/version-hub/snapshots/${encodeURIComponent(manifest.id)}/tag/${encodeURIComponent(tag)}`,
+          { method: "DELETE" },
+        );
+        await loadSnapshots();
+      };
+      pill.appendChild(rm);
+      tagsRow.appendChild(pill);
+    }
+
+    if (state.addingTag) {
+      const inlineForm = document.createElement("form");
+      inlineForm.style.display = "inline-flex";
+      inlineForm.style.gap = "5px";
+      const inp = document.createElement("input");
+      inp.className = "input";
+      inp.style.padding = "2px 7px";
+      inp.style.fontSize = "11px";
+      inp.placeholder = "v1.0";
+      const saveBtn = document.createElement("button");
+      saveBtn.type = "submit";
+      saveBtn.className = "btn btn-primary btn-xs";
+      saveBtn.textContent = tx("Save");
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "btn btn-xs";
+      cancelBtn.textContent = tx("Cancel");
+      cancelBtn.onclick = () => {
+        state.addingTag = false;
+        renderInspector();
+      };
+      inlineForm.onsubmit = async (e) => {
+        e.preventDefault();
+        const tag = inp.value.trim();
+        if (!tag) return;
+        await fetch(
+          `/api/p/version-hub/snapshots/${encodeURIComponent(manifest.id)}/tag`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ tag }),
+          },
+        );
+        state.addingTag = false;
+        await loadSnapshots();
+      };
+      inlineForm.appendChild(inp);
+      inlineForm.appendChild(saveBtn);
+      inlineForm.appendChild(cancelBtn);
+      tagsRow.appendChild(inlineForm);
+      setTimeout(() => inp.focus(), 10);
+    } else {
+      const addTagBtn = document.createElement("button");
+      addTagBtn.type = "button";
+      addTagBtn.className = "btn btn-xs";
+      addTagBtn.textContent = tx("+ Add Tag");
+      addTagBtn.onclick = () => {
+        state.addingTag = true;
+        renderInspector();
+      };
+      tagsRow.appendChild(addTagBtn);
+    }
+
+    header.appendChild(tagsRow);
+
+    if (Array.isArray(manifest.warnings) && manifest.warnings.length > 0) {
+      const warnBox = document.createElement("div");
+      warnBox.className = "banner show warn";
+      warnBox.style.margin = "0";
+      warnBox.textContent = `${tx("Warnings")}: ${manifest.warnings.join(" · ")}`;
+      header.appendChild(warnBox);
+    }
+
+    root.appendChild(header);
+
+    // 2. Domain Tabs
+    const tabsBar = document.createElement("div");
+    tabsBar.className = "domain-tabs";
+    const participantsMap = manifest.participants || {};
+    for (const [pid, rec] of Object.entries(participantsMap)) {
+      const tab = document.createElement("button");
+      tab.type = "button";
+      tab.className = "domain-tab" + (state.activeDomainTab === pid ? " active" : "");
+      const cnt = Array.isArray(rec.items) ? rec.items.length : 0;
+      tab.textContent = `${tx(rec.meta?.label || pid)} (${cnt})`;
+      tab.onclick = () => {
+        state.activeDomainTab = pid;
+        state.itemStatusFilter = "all";
+        renderInspector();
+      };
+      tabsBar.appendChild(tab);
+    }
+
+    if (manifest.hasArchivedPdf) {
+      const pdfTab = document.createElement("button");
+      pdfTab.type = "button";
+      pdfTab.className = "domain-tab" + (state.activeDomainTab === "pdf" ? " active" : "");
+      pdfTab.textContent = tx("Archived PDF");
+      pdfTab.onclick = () => {
+        state.activeDomainTab = "pdf";
+        renderInspector();
+      };
+      tabsBar.appendChild(pdfTab);
+    }
+    root.appendChild(tabsBar);
+
+    // 3. Tab Body
+    const body = document.createElement("div");
+    body.className = "inspector-body";
+
+    if (state.activeDomainTab === "pdf" && manifest.hasArchivedPdf) {
+      const iframe = document.createElement("iframe");
+      iframe.className = "pdf-frame";
+      iframe.src = `/api/p/version-hub/snapshots/${encodeURIComponent(manifest.id)}/pdf`;
+      iframe.title = tx("Archived PDF");
+      body.appendChild(iframe);
+    } else if (state.activeDomainTab === "manuscript" && participantsMap.manuscript) {
+      renderManuscriptTab(body, manifest, participantsMap.manuscript);
+    } else {
+      const rec = participantsMap[state.activeDomainTab];
+      if (rec) {
+        renderParticipantTab(body, manifest, state.activeDomainTab, rec);
+      }
+    }
+
+    root.appendChild(body);
+  }
+
+  // Create Checkpoint / Tag modal
+  const createModal = document.getElementById("create-modal");
+  const createForm = document.getElementById("create-form");
+  const createTagRow = document.getElementById("create-tag-row");
+  const createTagInput = document.getElementById("create-tag-input");
+  const createLabelInput = document.getElementById("create-label-input");
+  const createDescInput = document.getElementById("create-desc-input");
+
+  function openCreateModal(kind) {
+    state.createKind = kind;
+    document.getElementById("create-modal-title").textContent = tx(
+      kind === "tag" ? "+ Tag Version" : "+ Checkpoint",
+    );
+    createTagRow.style.display = kind === "tag" ? "flex" : "none";
+    createTagInput.value = "";
+    createLabelInput.value = "";
+    createDescInput.value = "";
+    createModal.classList.add("show");
+    setTimeout(() => {
+      (kind === "tag" ? createTagInput : createLabelInput).focus();
+    }, 10);
+  }
+
+  document.getElementById("btn-new-checkpoint").onclick = () => openCreateModal("checkpoint");
+  document.getElementById("btn-new-tag").onclick = () => openCreateModal("tag");
+  document.getElementById("create-cancel").onclick = () => {
+    createModal.classList.remove("show");
+  };
+
+  createForm.onsubmit = async (e) => {
+    e.preventDefault();
+    const tagVal = createTagInput.value.trim();
+    const labelVal = createLabelInput.value.trim();
+    if (state.createKind === "tag" && !tagVal) {
+      createTagInput.focus();
+      return;
+    }
+    const submitBtn = document.getElementById("create-submit");
+    submitBtn.disabled = true;
+    submitBtn.textContent = tx("Saving…");
+    try {
+      const res = await fetch("/api/p/version-hub/snapshots", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: state.createKind,
+          tag: state.createKind === "tag" ? tagVal : undefined,
+          label: labelVal || (state.createKind === "tag" ? tagVal : "Checkpoint"),
+          description: createDescInput.value.trim() || undefined,
+        }),
+      });
+      const out = await res.json().catch(() => ({}));
+      createModal.classList.remove("show");
+      if (out.snapshot?.id) {
+        state.selectedId = out.snapshot.id;
+      }
+      if (Array.isArray(out.warnings) && out.warnings.length > 0) {
+        showToast(out.warnings.join(" · "), true);
+      } else {
+        showToast(out.snapshot?.label || tx("Checkpoint"));
+      }
+      await loadSnapshots();
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = tx("Save");
+    }
+  };
+
+  // Domain-scoped Restore modal
+  const restoreModal = document.getElementById("restore-modal");
+  const restoreForm = document.getElementById("restore-form");
+  let restoreTargetId = null;
+
+  function openRestoreModal(manifest) {
+    restoreTargetId = manifest.id;
+    const list = document.getElementById("restore-domains-list");
+    list.innerHTML = "";
+    const activeSet = new Set(state.inspected?.activeParticipants || []);
+
+    for (const [pid, rec] of Object.entries(manifest.participants || {})) {
+      const label = document.createElement("label");
+      label.className = "domain-check";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.name = "restore-domain";
+      cb.value = pid;
+      const canRestore = activeSet.has(pid);
+      cb.disabled = !canRestore;
+      cb.checked = Boolean(canRestore && rec.meta?.defaultRestore);
+
+      const textWrap = document.createElement("div");
+      const t = document.createElement("div");
+      t.style.fontSize = "12.5px";
+      t.style.fontWeight = "600";
+      t.textContent = `${tx(rec.meta?.label || pid)} (${(rec.items || []).length})`;
+      const d = document.createElement("div");
+      d.style.fontSize = "11px";
+      d.style.color = "var(--muted)";
+      d.textContent = canRestore
+        ? tx(rec.meta?.description || "")
+        : tx("Plugin currently disabled (read-only view)");
+      textWrap.appendChild(t);
+      textWrap.appendChild(d);
+
+      label.appendChild(cb);
+      label.appendChild(textWrap);
+      list.appendChild(label);
+    }
+
+    document.getElementById("restore-clean-extra").checked = false;
+    restoreModal.classList.add("show");
+  }
+
+  document.getElementById("restore-cancel").onclick = () => {
+    restoreModal.classList.remove("show");
+  };
+
+  restoreForm.onsubmit = async (e) => {
+    e.preventDefault();
+    if (!restoreTargetId) return;
+    const domains = Array.from(
+      restoreForm.querySelectorAll('input[name="restore-domain"]:checked'),
+    ).map((el) => el.value);
+    if (domains.length === 0) return;
+
+    const btn = document.getElementById("restore-submit");
+    btn.disabled = true;
+    btn.textContent = tx("Restoring…");
+    try {
+      const res = await fetch(
+        `/api/p/version-hub/snapshots/${encodeURIComponent(restoreTargetId)}/restore`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            domains,
+            cleanExtra: document.getElementById("restore-clean-extra").checked,
+            saveSafetyBackup: true,
+          }),
+        },
+      );
+      const out = await res.json().catch(() => ({}));
+      restoreModal.classList.remove("show");
+      const msgs = Object.values(out.results || {})
+        .map((r) => r.message)
+        .filter(Boolean);
+      showToast(msgs.join(" · ") || tx("Confirm Restore"), !res.ok);
+      window.parent?.postMessage({ type: "paperpi:refresh" }, window.location.origin);
+      await loadSnapshots();
+    } finally {
+      btn.disabled = false;
+      btn.textContent = tx("Confirm Restore");
+    }
+  };
+
+  // Filter & Search bindings
+  document.querySelectorAll("#kind-tabs .pill-tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document
+        .querySelectorAll("#kind-tabs .pill-tab")
+        .forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.kindFilter = btn.getAttribute("data-kind") || "all";
+      void loadSnapshots();
+    });
+  });
+
+  document.getElementById("search-input").addEventListener("input", (e) => {
+    state.query = e.target.value || "";
+    void loadSnapshots();
+  });
+
+  // Live SSE updates
+  const es = new EventSource("/api/events");
+  es.onmessage = (ev) => {
+    try {
+      const msg = JSON.parse(ev.data);
+      if (
+        msg.type === "version:changed" ||
+        msg.type === "plugins:updated" ||
+        msg.type === "workspace:switched" ||
+        msg.type === "notes:changed" ||
+        (typeof msg.type === "string" && msg.type.startsWith("reader:annotation"))
+      ) {
+        void loadSnapshots();
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  window.PaperPiI18n?.onChange(() => {
+    renderTimeline();
+    renderInspector();
+  });
+  window.PaperPiI18n?.ready();
+  window.PaperPiTheme?.ready();
+
+  void loadSnapshots();
+})();
+</script>
+</body>
+</html>

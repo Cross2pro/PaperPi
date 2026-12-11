@@ -33,7 +33,9 @@ function isIgnoredRelPath(relPath: string): boolean {
     normalized === ".paperpi/build" ||
     normalized.startsWith(".paperpi/build/") ||
     normalized === ".paperpi/sessions" ||
-    normalized.startsWith(".paperpi/sessions/")
+    normalized.startsWith(".paperpi/sessions/") ||
+    normalized === ".paperpi/history" ||
+    normalized.startsWith(".paperpi/history/")
   ) {
     return true;
   }

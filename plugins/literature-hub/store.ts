@@ -609,3 +609,65 @@ export async function deletePaperAnnotation(
   await writeJson(workspaceRoot, ANNOTATIONS_REL, next);
   return true;
 }
+
+export async function listAllAnnotations(
+  workspaceRoot: string,
+): Promise<PaperAnnotation[]> {
+  if (!workspaceRoot) return [];
+  return readJson<PaperAnnotation[]>(workspaceRoot, ANNOTATIONS_REL, []);
+}
+
+export async function restorePaperAnnotation(
+  workspaceRoot: string,
+  annotation: PaperAnnotation,
+  opts?: { reopen?: boolean; originLabel?: string },
+): Promise<PaperAnnotation> {
+  if (!workspaceRoot) {
+    throw new Error("No workspace folder is open.");
+  }
+  const all = await readJson<PaperAnnotation[]>(workspaceRoot, ANNOTATIONS_REL, []);
+  const idx = all.findIndex((a) => a.id === annotation.id);
+
+  let nextAnchorLabel = annotation.anchorLabel;
+  if (
+    opts?.originLabel &&
+    annotation.paperId.startsWith("workspace-") &&
+    (!nextAnchorLabel || !nextAnchorLabel.includes(opts.originLabel))
+  ) {
+    nextAnchorLabel = nextAnchorLabel
+      ? `${nextAnchorLabel} · ${opts.originLabel}`
+      : opts.originLabel;
+  }
+
+  const restored: PaperAnnotation = {
+    ...annotation,
+    rects: Array.isArray(annotation.rects)
+      ? annotation.rects.map((r) => ({ ...r }))
+      : [],
+    replies: Array.isArray(annotation.replies)
+      ? annotation.replies.map((r) => ({ ...r }))
+      : [],
+    resolved: opts?.reopen !== false ? false : Boolean(annotation.resolved),
+    ...(nextAnchorLabel ? { anchorLabel: nextAnchorLabel } : {}),
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (idx === -1) {
+    all.push(restored);
+  } else {
+    all[idx] = restored;
+  }
+  await writeJson(workspaceRoot, ANNOTATIONS_REL, all);
+  return restored;
+}
+
+export async function replaceAllAnnotations(
+  workspaceRoot: string,
+  annotations: PaperAnnotation[],
+): Promise<number> {
+  if (!workspaceRoot) {
+    throw new Error("No workspace folder is open.");
+  }
+  await writeJson(workspaceRoot, ANNOTATIONS_REL, [...annotations]);
+  return annotations.length;
+}

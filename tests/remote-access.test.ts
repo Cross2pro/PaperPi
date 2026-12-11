@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import http from "node:http";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -870,5 +871,192 @@ describe("RemoteAccess: PluginHost Integration, Token Persistence & Zero-Couplin
     };
     assert.equal(codeJson.ok, true);
     assert.equal(codeJson.code.ttlMinutes, 10);
+  });
+});
+
+describe("RemoteAccess: open collaboration interface", () => {
+  it("lets collaborating plugins veto authenticated requests and observe new sessions", async () => {
+    const upstreamHits: string[] = [];
+    const upstreamServer = http.createServer((req, res) => {
+      upstreamHits.push(`${req.method} ${req.url}`);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ path: req.url, session: req.headers["x-paperpi-remote-session"] || null }));
+    });
+    await new Promise<void>((resolve) => upstreamServer.listen(0, "127.0.0.1", resolve));
+    const upstreamPort = (upstreamServer.address() as { port: number }).port;
+    cleanupCallbacks.push(
+      () =>
+        new Promise<void>((resolve) => {
+          (upstreamServer as http.Server & { closeAllConnections?: () => void }).closeAllConnections?.();
+          upstreamServer.close(() => resolve());
+        }),
+    );
+
+    const authStore = new RemoteAuthStore();
+    const seen: string[] = [];
+    const opened: string[] = [];
+    const gateway = new RemoteGateway({
+      authStore,
+      host: "127.0.0.1",
+      port: 0,
+      resolveUpstream: () => new URL(`http://127.0.0.1:${upstreamPort}`),
+      getSettings: () => ({ sessionTtlMinutes: 120, protectHostRoutes: true }),
+      authorizeRequest: async ({ method, pathname, session }) => {
+        seen.push(`${method} ${pathname} ${session.codeLabel}`);
+        if ((session.codeLabel === "team:viewer" && method !== "GET") || pathname === "/api/ws-blocked") {
+          return { denied: true, status: 403, reason: "Viewers are read-only.", code: "TEAM_FORBIDDEN" };
+        }
+        return { denied: false };
+      },
+      onSessionOpened: (s) => opened.push(s.codeLabel),
+    });
+    const bound = await gateway.start();
+    cleanupCallbacks.push(() => gateway.stop());
+
+    const login = async (label: string) => {
+      const code = authStore.issueCode({ label });
+      const res = await fetch(`${bound.url}/__paperpi_auth/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ code: code.code }),
+      });
+      assert.equal(res.status, 200);
+      return (res.headers.get("set-cookie") || "").split(";")[0];
+    };
+
+    const viewerCookie = await login("team:viewer");
+    const editorCookie = await login("team:editor");
+    assert.deepEqual(opened, ["team:viewer", "team:editor"]);
+
+    const read = await fetch(`${bound.url}/api/anything`, { headers: { Cookie: viewerCookie } });
+    assert.equal(read.status, 200);
+
+    const blocked = await fetch(`${bound.url}/api/file`, {
+      method: "POST",
+      headers: { Cookie: viewerCookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ x: 1 }),
+    });
+    assert.equal(blocked.status, 403);
+    const blockedJson = (await blocked.json()) as { code: string; error: string };
+    assert.equal(blockedJson.code, "TEAM_FORBIDDEN");
+    assert.equal(blockedJson.error, "Viewers are read-only.");
+
+    const allowed = await fetch(`${bound.url}/api/file`, {
+      method: "POST",
+      headers: { Cookie: editorCookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ x: 1 }),
+    });
+    assert.equal(allowed.status, 200);
+    assert.ok(seen.includes("POST /api/file team:editor"));
+
+    // WebSocket upgrades go through the same open pipe (denied → 403, allowed → forwarded)
+    const upgradeStatus = (cookie: string, pathName: string) =>
+      new Promise<number>((resolve, reject) => {
+        const req = http.request({
+          host: "127.0.0.1",
+          port: bound.port,
+          path: pathName,
+          headers: { Connection: "Upgrade", Upgrade: "websocket", Cookie: cookie },
+        });
+        req.on("response", (res) => {
+          res.resume();
+          resolve(res.statusCode || 0);
+        });
+        req.on("upgrade", (res, socket) => {
+          socket.destroy();
+          resolve(res.statusCode || 101);
+        });
+        req.on("error", reject);
+        req.end();
+      });
+    assert.equal(await upgradeStatus(editorCookie, "/api/ws"), 200);
+    assert.equal(await upgradeStatus(editorCookie, "/api/ws-blocked"), 403);
+
+    // A non-WebSocket "Upgrade" must not leave a raw tunnel open for smuggled follow-up requests
+    const smuggled = await new Promise<string>((resolve) => {
+      const sock = net.connect(bound.port, "127.0.0.1", () => {
+        sock.write(
+          `GET /api/ws HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nCookie: ${viewerCookie}\r\n\r\n` +
+            `POST /api/smuggled HTTP/1.1\r\nHost: x\r\nCookie: ${viewerCookie}\r\nContent-Length: 2\r\n\r\n{}`,
+        );
+      });
+      let buf = "";
+      sock.on("data", (d) => (buf += d.toString("latin1")));
+      sock.on("close", () => resolve(buf));
+      sock.on("error", () => resolve(buf));
+      setTimeout(() => {
+        sock.destroy();
+      }, 1500);
+    });
+    assert.equal((smuggled.match(/HTTP\/1\.1 200/g) || []).length, 1);
+    assert.ok(!upstreamHits.includes("POST /api/smuggled"), "smuggled request must never reach upstream");
+
+    // Non-websocket upgrade attempts are rejected outright
+    const bogus = await new Promise<number>((resolve, reject) => {
+      const req = http.request({
+        host: "127.0.0.1",
+        port: bound.port,
+        path: "/api/ws",
+        headers: { Connection: "Upgrade", Upgrade: "h2c", Cookie: editorCookie },
+      });
+      req.on("response", (res) => {
+        res.resume();
+        resolve(res.statusCode || 0);
+      });
+      req.on("error", reject);
+      req.end();
+    });
+    assert.equal(bogus, 400);
+    assert.ok(seen.includes("GET /api/ws team:editor"));
+  });
+
+  it("publishes the remote.access service backed by the real auth store", async () => {
+    process.env.PAPERPI_STATE_DIR = await makeTempDir("paperpi-ra-state-");
+    process.env.PI_CODING_AGENT_DIR = await makeTempDir("paperpi-ra-agent-");
+    const ws = await makeTempDir("paperpi-ra-ws-");
+    const dir = path.join(ws, ".paperpi", "plugins");
+    await fsp.mkdir(dir, { recursive: true });
+    await fsp.writeFile(
+      path.join(dir, "probe.ts"),
+      `import { definePaperPiSurface } from "paperpi/sdk";
+export const paperpi = definePaperPiSurface({
+  manifest: { id: "probe", name: "Probe", version: "0.0.1", description: "probe" },
+  enhances: "remote-access",
+  setup(api, ctx) {
+    api.registerRoute("POST", "/issue", (req) => {
+      const svc = ctx.getService("remote.access");
+      if (!svc) return { status: 404, body: { error: "no service" } };
+      const issued = svc.issueCode({ label: "team:m_abc", maxUses: 1 });
+      return { issued, session: svc.getSession("nope"), sessions: svc.listSessions().length, revoked: svc.revokeCode(issued.id) };
+    });
+  },
+});
+`,
+      "utf8",
+    );
+    const { createPaperPiApp } = await import("../kernel/server.ts");
+    const kernel = await createPaperPiApp({
+      repoRoot: path.resolve(import.meta.dirname, ".."),
+      workspaceRoot: ws,
+      watch: false,
+    });
+    try {
+      const res = await kernel.app.request("/api/p/probe/issue", { method: "POST" });
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as {
+        issued: { code: string; label: string; maxUses: number; magicLink: string | null };
+        session: unknown;
+        sessions: number;
+        revoked: boolean;
+      };
+      assert.match(body.issued.code, /^[23456789A-HJ-NP-Z]{4}-[23456789A-HJ-NP-Z]{4}$/);
+      assert.equal(body.issued.label, "team:m_abc");
+      assert.equal(body.issued.maxUses, 1);
+      assert.equal(body.session, null);
+      assert.equal(body.sessions, 0);
+      assert.equal(body.revoked, true);
+    } finally {
+      await kernel.shutdown();
+    }
   });
 });

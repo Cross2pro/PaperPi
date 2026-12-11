@@ -46,6 +46,30 @@ export interface RecentWorkspaceEntry {
   pdfCount?: number;
 }
 
+export interface RuntimeInfo {
+  env: "dev" | "release" | "custom";
+  version: string;
+  releaseId: string | null;
+  label: string | null;
+  commit: string | null;
+  branch: string | null;
+  dirty: boolean | null;
+  builtAt: string | null;
+  note: string | null;
+  port: number;
+  webPort: number | null;
+  gatewayPort: number;
+  stateDir: string;
+  appRoot: string;
+}
+
+export interface HealthResponse {
+  ok: boolean;
+  workspaceRoot: string | null;
+  pluginsLoaded: number;
+  runtime?: RuntimeInfo;
+}
+
 export interface WorkspaceInfo {
   hasWorkspace: boolean;
   workspaceRoot: string | null;

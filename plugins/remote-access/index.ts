@@ -7,12 +7,17 @@ import { Type } from "typebox";
 import {
   definePaperPiSurface,
   type PluginContext,
+  type RemoteAccessService,
+  type RemoteAuthorizePayload,
+  type RemoteSessionView,
   type StatusPillContribution,
 } from "../../sdk/index.ts";
 import {
   DEFAULT_CODE_TTL_MINUTES,
   DEFAULT_SESSION_TTL_MINUTES,
   RemoteAuthStore,
+  type RemoteSessionPublicView,
+  type RemoteSessionRecord,
 } from "./auth-store.ts";
 import { RemoteGateway } from "./gateway.ts";
 import { REMOTE_ACCESS_ZH_CN } from "./i18n.ts";
@@ -81,6 +86,17 @@ function saveGlobalRemoteSettings(settings: RemoteAccessSettings): void {
   }
 }
 
+function getDefaultGatewayPort(): number {
+  const raw = process.env.PAPERPI_REMOTE_GATEWAY_PORT?.trim();
+  if (raw) {
+    const num = Number(raw);
+    if (Number.isFinite(num) && num >= 1 && num <= 65535) {
+      return Math.round(num);
+    }
+  }
+  return 8790;
+}
+
 function parseClampedInt(
   raw: unknown,
   fallback: number,
@@ -122,7 +138,7 @@ function normalizeSettings(raw: Record<string, unknown>): RemoteAccessSettings {
     gatewayPort:
       raw.gatewayPort === 0 || raw.gatewayPort === "0"
         ? 0
-        : parseClampedInt(raw.gatewayPort, 8790, 1, 65535),
+        : parseClampedInt(raw.gatewayPort, getDefaultGatewayPort(), 1, 65535),
     protectHostRoutes:
       raw.protectHostRoutes !== undefined
         ? Boolean(raw.protectHostRoutes)
@@ -168,7 +184,7 @@ function prepareSettingsPatch(
     clean.gatewayPort =
       rawPatch.gatewayPort === 0 || rawPatch.gatewayPort === "0"
         ? 0
-        : parseClampedInt(rawPatch.gatewayPort, 8790, 1, 65535);
+        : parseClampedInt(rawPatch.gatewayPort, getDefaultGatewayPort(), 1, 65535);
   }
   if (rawPatch.protectHostRoutes !== undefined) {
     clean.protectHostRoutes = Boolean(rawPatch.protectHostRoutes);
@@ -258,7 +274,127 @@ class RemoteAccessController {
     }, 15_000);
     this.pruneTimer.unref?.();
 
+    this.unsubRevoked?.();
+    this.unsubRevoked = this.authStore.onSessionRevoked((sessionId) => {
+      void this.ctx?.emitEvent("remote:session-revoked", { sessionId });
+    });
+
     this.syncStatusPill();
+  }
+
+  private unsubRevoked: (() => void) | null = null;
+
+  /** Public, cookie-free view handed to collaborating plugins. */
+  toSessionView(
+    s: RemoteSessionPublicView | RemoteSessionRecord,
+  ): RemoteSessionView {
+    const now = Date.now();
+    return {
+      id: s.id,
+      codeId: s.codeId,
+      codeLabel: s.codeLabel,
+      deviceLabel: s.deviceLabel,
+      ip: s.ip,
+      createdAt: s.createdAt,
+      lastSeenAt: s.lastSeenAt,
+      expiresAt: s.expiresAt,
+      active: !s.revoked && now < s.expiresAt,
+    };
+  }
+
+  /** Runs the open `remote:authorize` pipe. Restrictive-only; fails closed on pipe errors. */
+  async runAuthorizePipe(info: {
+    method: string;
+    pathname: string;
+    search: string;
+    session: RemoteSessionRecord;
+  }): Promise<
+    | { denied: false }
+    | { denied: true; status: number; reason: string; code: string }
+  > {
+    if (!this.ctx) return { denied: false };
+    try {
+      const payload = await this.ctx.runPipe<RemoteAuthorizePayload>(
+        "remote:authorize",
+        {
+          method: info.method,
+          pathname: info.pathname,
+          search: info.search,
+          session: this.toSessionView(info.session),
+          denials: [],
+        },
+      );
+      const denial = Array.isArray(payload?.denials) ? payload.denials[0] : null;
+      if (denial) {
+        return {
+          denied: true,
+          status: denial.status && denial.status >= 400 ? denial.status : 403,
+          reason: denial.reason || "Denied by a collaboration policy.",
+          code: denial.code || "REMOTE_POLICY_DENIED",
+        };
+      }
+      return { denied: false };
+    } catch (err) {
+      return {
+        denied: true,
+        status: 503,
+        reason: `Authorization policy failed: ${err instanceof Error ? err.message : String(err)}`,
+        code: "REMOTE_POLICY_ERROR",
+      };
+    }
+  }
+
+  buildService(): RemoteAccessService {
+    return {
+      getStatus: () => ({
+        running: this.tunnel.getSnapshot().state === "running",
+        baseUrl: this.getBaseAccessUrl(),
+      }),
+      issueCode: (opts) => {
+        const settings = this.readSettings();
+        const rec = this.authStore.issueCode({
+          ttlMinutes: opts?.ttlMinutes ?? settings.codeTtlMinutes,
+          maxUses: opts?.maxUses ?? null,
+          label: opts?.label,
+        });
+        this.pushStatusUpdate();
+        const baseUrl = this.getBaseAccessUrl();
+        return {
+          id: rec.id,
+          code: rec.code,
+          label: rec.label,
+          expiresAt: rec.expiresAt,
+          maxUses: rec.maxUses,
+          magicLink: baseUrl
+            ? `${baseUrl}/?code=${encodeURIComponent(rec.code)}`
+            : null,
+        };
+      },
+      revokeCode: (codeId, opts) => {
+        const ok = this.authStore.revokeCode(codeId, opts);
+        if (ok) this.pushStatusUpdate();
+        return ok;
+      },
+      getSession: (sessionId) => {
+        const found = this.authStore
+          .listSessions()
+          .find((s) => s.id === sessionId);
+        return found ? this.toSessionView(found) : null;
+      },
+      listSessions: () =>
+        this.authStore.listSessions().map((s) => this.toSessionView(s)),
+      revokeSession: (sessionId) => {
+        const ok = this.authStore.revokeSession(sessionId);
+        if (ok) this.pushStatusUpdate();
+        return ok;
+      },
+    };
+  }
+
+  notifySessionOpened(session: RemoteSessionRecord): void {
+    void this.ctx?.emitEvent("remote:session-opened", {
+      session: this.toSessionView(session),
+    });
   }
 
   readSettings(): RemoteAccessSettings {
@@ -377,6 +513,18 @@ class RemoteAccessController {
     }
 
     const apiUpstream = new URL(defaultKernelOrigin);
+    const disableViteProxy =
+      process.env.PAPERPI_DISABLE_VITE_PROXY === "1" ||
+      process.env.PAPERPI_DISABLE_VITE_PROXY === "true" ||
+      process.env.PAPERPI_ENV?.trim().toLowerCase() === "release";
+
+    if (disableViteProxy) {
+      return {
+        label: apiUpstream.origin,
+        resolver: () => apiUpstream,
+      };
+    }
+
     const vitePort = Number(process.env.PAPERPI_VITE_PORT || 5173);
     const viteAlive =
       Number.isFinite(vitePort) && vitePort > 0
@@ -443,6 +591,8 @@ class RemoteAccessController {
       onSessionActivity: () => {
         this.pushStatusUpdate();
       },
+      authorizeRequest: (info) => this.runAuthorizePipe(info),
+      onSessionOpened: (session) => this.notifySessionOpened(session),
     });
 
     const bound = await gateway.start();
@@ -497,7 +647,13 @@ class RemoteAccessController {
     return this.getStatusPayload();
   }
 
+  detachEvents(): void {
+    this.unsubRevoked?.();
+    this.unsubRevoked = null;
+  }
+
   async dispose(): Promise<void> {
+    this.detachEvents();
     if (this.pruneTimer) {
       clearInterval(this.pruneTimer);
       this.pruneTimer = null;
@@ -773,6 +929,16 @@ export const paperpi = definePaperPiSurface({
     const cloudflaredInfo = detectCloudflared();
 
     api.registerView({ dir: path.join(import.meta.dirname, "ui") });
+
+    // Open interface for collaboration plugins (team permissions, SSO, audit bridges, …):
+    //   service  `remote.access`       — issue/revoke codes, resolve sessions
+    //   pipe     `remote:authorize`    — restrictive-only per-request policy chain
+    //   events   `remote:session-opened` / `remote:session-revoked`
+    api.provideService<RemoteAccessService>("remote.access", ctrl.buildService());
+    api.onDispose(() => {
+      ctrl.detachEvents();
+    });
+
     api.registerUI({
       statusPills: [
         {
@@ -844,7 +1010,7 @@ export const paperpi = definePaperPiSurface({
             key: "gatewayPort",
             label: "Gateway Listen Port",
             type: "string",
-            defaultValue: "8790",
+            defaultValue: String(getDefaultGatewayPort()),
             description:
               "Local authenticated proxy port routed by Cloudflare Tunnel (default 8790).",
           },
@@ -1022,7 +1188,8 @@ export const paperpi = definePaperPiSurface({
       const mode = req.query.mode === "url" ? "url" : "magic";
       const codeId = req.query.codeId?.trim();
       const status = ctrl.getStatusPayload();
-      const baseUrl = ctrl.getBaseAccessUrl() || "http://127.0.0.1:8790";
+      const baseUrl =
+        ctrl.getBaseAccessUrl() || `http://127.0.0.1:${getDefaultGatewayPort()}`;
 
       const targetCode = codeId
         ? status.codes.find((c) => c.id === codeId && c.status === "active")

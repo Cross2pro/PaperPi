@@ -8,6 +8,9 @@ export const LITERATURE_HUB_ZH_CN: LocaleFragment = {
     "Search literature or list workspace library papers":
       "检索在线文献或列出当前工作区文献库",
     "Literature": "文献库",
+    "Comments & Annotations": "评论与批注",
+    "PDF highlights, comments, replies, and resolved states":
+      "PDF 高亮、评论、回复与已解决状态",
     "Search online papers, manage reading notes & tags, sync BibTeX":
       "在线检索论文、管理阅读笔记与标签并同步 BibTeX",
     "Ask Pi": "询问 Pi",

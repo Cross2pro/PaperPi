@@ -409,7 +409,21 @@ export function ReadStudio({
           };
         };
         const currentId = activePaperIdRef.current;
-        if (!currentId || !msg.payload || msg.payload.paperId !== currentId) {
+        if (!currentId) {
+          return;
+        }
+        if (
+          msg.type === "reader:annotations:reloaded" &&
+          (!msg.payload?.paperId || msg.payload.paperId === currentId)
+        ) {
+          void api
+            .getAnnotations(currentId)
+            .then((res) => setAnnotations(res.annotations))
+            .catch(() => {});
+          void loadPapers(currentId);
+          return;
+        }
+        if (!msg.payload || msg.payload.paperId !== currentId) {
           return;
         }
         if (msg.type === "reader:annotation:created" && msg.payload.annotation) {

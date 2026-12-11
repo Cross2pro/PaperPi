@@ -3,7 +3,14 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { definePaperPiSurface } from "../../sdk/index.ts";
+import {
+  definePaperPiSurface,
+  type VersionArchiveItem,
+  type VersionParticipantChangeSummary,
+  type VersionParticipantContext,
+  type VersionParticipantCurrentStatus,
+  type VersionParticipantHandler,
+} from "../../sdk/index.ts";
 import { LITERATURE_HUB_ZH_CN } from "./i18n.ts";
 import {
   cleanArxivId,
@@ -18,8 +25,11 @@ import {
   deleteLibraryPaper,
   deletePaperAnnotation,
   ensureBibEntryInWorkspace,
+  listAllAnnotations,
   listLibraryPapers,
   listPaperAnnotations,
+  replaceAllAnnotations,
+  restorePaperAnnotation,
   updateAnnotationReply,
   updateLibraryPaper,
   updatePaperAnnotation,
@@ -405,6 +415,23 @@ export const paperpi = definePaperPiSurface({
       description: "Optional side panels mounted alongside Pi in Read Studio.",
     });
 
+    // Permission declaration for Team Hub (dormant when it is absent): annotating is a lighter
+    // privilege than importing/deleting papers, so reviewers can highlight without managing the library.
+    const annotationRoutes = ["POST", "PATCH", "DELETE"].flatMap((method) => [
+      { method, pattern: "/api/p/literature-hub/papers/:id/annotations" },
+      { method, pattern: "/api/p/literature-hub/papers/:id/annotations/*" },
+    ]);
+    api.contribute("team.permissions", {
+      id: "reader-annotate",
+      priority: 50,
+      data: {
+        id: "read.annotate",
+        label: "Annotate papers",
+        group: "Read",
+        routes: annotationRoutes,
+      },
+    });
+
     const builtinReaderActions = [
       {
         priority: 10,
@@ -481,6 +508,10 @@ export const paperpi = definePaperPiSurface({
       annId: string,
     ): Promise<boolean> => {
       if (!ctx.workspaceRoot) return false;
+      await ctx.emitEvent("reader:annotation:before-delete", {
+        paperId,
+        annotationId: annId,
+      });
       const ok = await deletePaperAnnotation(ctx.workspaceRoot, paperId, annId);
       if (ok) {
         await ctx.emitEvent("reader:annotation:deleted", {
@@ -626,6 +657,317 @@ export const paperpi = definePaperPiSurface({
       addAnnotationReply: addReplyWithHooks,
       deleteAnnotationReply: deleteReplyWithHooks,
     });
+
+    // Version History participant (soft-hooked into version-hub via slot + named service)
+    api.contribute("version.participants", {
+      id: "literature-annotations",
+      priority: 20,
+      data: {
+        id: "literature-annotations",
+        label: "Comments & Annotations",
+        description: "PDF highlights, comments, replies, and resolved states",
+        icon: "message-square",
+        serviceId: "version.participant.literature-annotations",
+        defaultRestore: false,
+        supportsItemRecovery: true,
+      },
+    });
+
+    const annotationsParticipant: VersionParticipantHandler = {
+      async capture(vCtx: VersionParticipantContext) {
+        if (!vCtx.workspaceRoot) return null;
+        const [annotations, papers] = await Promise.all([
+          listAllAnnotations(vCtx.workspaceRoot),
+          listLibraryPapers(vCtx.workspaceRoot),
+        ]);
+        const paperMap = new Map(papers.map((p) => [p.id, p]));
+        const paperTitles: Record<string, string> = {};
+        for (const p of papers) {
+          paperTitles[p.id] = p.title;
+        }
+
+        const items: VersionArchiveItem[] = annotations.map((ann) => {
+          const paperTitle = paperMap.get(ann.paperId)?.title || ann.paperId;
+          const replyLines = (ann.replies || []).map(
+            (r) => `${r.author ? `${r.author}: ` : ""}${r.body}`,
+          );
+          const bodyParts = [
+            ann.note?.trim() || "",
+            ann.text?.trim() ? `> ${ann.text.trim()}` : "",
+            ...replyLines.map((line) => `- ${line}`),
+          ].filter(Boolean);
+          const status = ann.resolved ? "resolved" : "open";
+          const subtitleParts = [
+            ann.kind,
+            `p.${ann.page}`,
+            ann.anchorLabel || "",
+            ann.resolved ? "resolved" : "",
+          ].filter(Boolean);
+
+          return {
+            id: ann.id,
+            title: `${paperTitle} · p.${ann.page}`,
+            subtitle: subtitleParts.join(" · "),
+            body: bodyParts.join("\n\n") || `(${ann.kind})`,
+            status,
+            tags: [
+              ...(ann.tag ? [ann.tag] : []),
+              ann.paperId.startsWith("workspace-") ? "manuscript" : "library",
+            ],
+            meta: {
+              paperId: ann.paperId,
+              paperTitle,
+              page: ann.page,
+              kind: ann.kind,
+              text: ann.text,
+              note: ann.note,
+              anchorLabel: ann.anchorLabel,
+              replies: ann.replies || [],
+              resolved: Boolean(ann.resolved),
+              isManuscript: ann.paperId.startsWith("workspace-"),
+            },
+            timestamp: ann.updatedAt || ann.createdAt,
+          };
+        });
+
+        const resolvedCount = annotations.filter((a) => Boolean(a.resolved)).length;
+        return {
+          state: { annotations, paperTitles },
+          items,
+          assets: [],
+          stats: {
+            annotationCount: annotations.length,
+            openCount: annotations.length - resolvedCount,
+            resolvedCount,
+          },
+        };
+      },
+
+      summarizeDiff(
+        prevState: unknown | null,
+        nextState: unknown | null,
+      ): VersionParticipantChangeSummary {
+        const prevAnns =
+          (prevState as { annotations?: PaperAnnotation[] } | null)
+            ?.annotations || [];
+        const nextAnns =
+          (nextState as { annotations?: PaperAnnotation[] } | null)
+            ?.annotations || [];
+        const prevMap = new Map(prevAnns.map((a) => [a.id, a]));
+        const nextMap = new Map(nextAnns.map((a) => [a.id, a]));
+
+        let added = 0;
+        let removed = 0;
+        let modified = 0;
+        let resolvedCount = 0;
+        let reopenedCount = 0;
+        const details: NonNullable<VersionParticipantChangeSummary["details"]> = [];
+
+        for (const a of nextAnns) {
+          const prev = prevMap.get(a.id);
+          const label = a.note?.trim() || a.text?.trim() || `p.${a.page} annotation`;
+          if (!prev) {
+            added++;
+            details.push({
+              itemId: a.id,
+              title: label.slice(0, 60),
+              change: "added",
+            });
+          } else if (!prev.resolved && a.resolved) {
+            modified++;
+            resolvedCount++;
+            details.push({
+              itemId: a.id,
+              title: label.slice(0, 60),
+              change: "resolved",
+            });
+          } else if (prev.resolved && !a.resolved) {
+            modified++;
+            reopenedCount++;
+            details.push({
+              itemId: a.id,
+              title: label.slice(0, 60),
+              change: "reopened",
+            });
+          } else if (
+            (prev.note || "") !== (a.note || "") ||
+            (prev.text || "") !== (a.text || "") ||
+            JSON.stringify(prev.replies || []) !== JSON.stringify(a.replies || [])
+          ) {
+            modified++;
+            details.push({
+              itemId: a.id,
+              title: label.slice(0, 60),
+              change: "modified",
+            });
+          }
+        }
+
+        for (const p of prevAnns) {
+          if (!nextMap.has(p.id)) {
+            removed++;
+            const label = p.note?.trim() || p.text?.trim() || `p.${p.page} annotation`;
+            details.push({
+              itemId: p.id,
+              title: label.slice(0, 60),
+              change: "removed",
+            });
+          }
+        }
+
+        const changed = added > 0 || removed > 0 || modified > 0;
+        const parts: string[] = [];
+        if (added > 0) parts.push(`${added} added`);
+        if (removed > 0) parts.push(`${removed} removed`);
+        if (resolvedCount > 0) parts.push(`${resolvedCount} resolved`);
+        if (reopenedCount > 0) parts.push(`${reopenedCount} reopened`);
+        const otherModified = modified - resolvedCount - reopenedCount;
+        if (otherModified > 0) parts.push(`${otherModified} modified`);
+
+        return {
+          changed,
+          headline: parts.length > 0 ? parts.join(", ") : "No changes",
+          added,
+          removed,
+          modified,
+          details,
+        };
+      },
+
+      async compareWithCurrent(
+        archivedItems: VersionArchiveItem[],
+        vCtx: VersionParticipantContext,
+      ): Promise<Record<string, VersionParticipantCurrentStatus>> {
+        const live = vCtx.workspaceRoot
+          ? await listAllAnnotations(vCtx.workspaceRoot)
+          : [];
+        const liveMap = new Map(live.map((a) => [a.id, a]));
+        const out: Record<string, VersionParticipantCurrentStatus> = {};
+
+        for (const item of archivedItems) {
+          const cur = liveMap.get(item.id);
+          if (!cur) {
+            out[item.id] = {
+              currentStatus: "deleted",
+              label: "Deleted in current",
+            };
+            continue;
+          }
+          const wasResolved = Boolean(item.meta?.resolved);
+          if (!wasResolved && cur.resolved) {
+            out[item.id] = {
+              currentStatus: "resolved",
+              label: "Resolved in current",
+            };
+            continue;
+          }
+          const archivedNote = typeof item.meta?.note === "string" ? item.meta.note : "";
+          const archivedText = typeof item.meta?.text === "string" ? item.meta.text : "";
+          const archivedReplies = Array.isArray(item.meta?.replies)
+            ? item.meta.replies
+            : [];
+          if (
+            (cur.note || "") !== archivedNote ||
+            (cur.text || "") !== archivedText ||
+            Boolean(cur.resolved) !== wasResolved ||
+            JSON.stringify(cur.replies || []) !== JSON.stringify(archivedReplies)
+          ) {
+            out[item.id] = {
+              currentStatus: "modified",
+              label: "Modified in current",
+            };
+          } else {
+            out[item.id] = {
+              currentStatus: "present",
+              label: "Present in current",
+            };
+          }
+        }
+        return out;
+      },
+
+      async recoverItem(
+        itemId: string,
+        archivedState: unknown,
+        _archivedAssets,
+        vCtx: VersionParticipantContext,
+      ) {
+        const annotations =
+          (archivedState as { annotations?: PaperAnnotation[] } | null)
+            ?.annotations || [];
+        const target = annotations.find((a) => a.id === itemId);
+        if (!target) {
+          return {
+            ok: false,
+            message: `Archived annotation not found: ${itemId}`,
+          };
+        }
+
+        const existingLive = await listAllAnnotations(vCtx.workspaceRoot);
+        const existed = existingLive.some((a) => a.id === target.id);
+        const versionTag = vCtx.tagName || vCtx.label || vCtx.snapshotId;
+        const originLabel = target.paperId.startsWith("workspace-")
+          ? `From ${versionTag} · p.${target.page}`
+          : undefined;
+
+        const restored = await restorePaperAnnotation(
+          vCtx.workspaceRoot,
+          target,
+          { reopen: true, originLabel },
+        );
+
+        await ctx.emitEvent(
+          existed ? "reader:annotation:updated" : "reader:annotation:created",
+          {
+            paperId: restored.paperId,
+            annotation: restored,
+          },
+        );
+        ctx.pushClientEvent(
+          existed ? "reader:annotation:updated" : "reader:annotation:created",
+          {
+            paperId: restored.paperId,
+            annotation: restored,
+          },
+        );
+        ctx.pushClientEvent("reader:annotations:reloaded", {
+          paperId: restored.paperId,
+        });
+
+        return {
+          ok: true,
+          message: existed
+            ? "Reopened comment in current workspace"
+            : "Recovered comment to current workspace",
+          recoveredId: restored.id,
+        };
+      },
+
+      async restoreAll(
+        archivedState: unknown,
+        _archivedAssets,
+        vCtx: VersionParticipantContext,
+      ) {
+        const annotations =
+          (archivedState as { annotations?: PaperAnnotation[] } | null)
+            ?.annotations || [];
+        const restoredCount = await replaceAllAnnotations(
+          vCtx.workspaceRoot,
+          annotations,
+        );
+        ctx.pushClientEvent("reader:annotations:reloaded", {});
+        return {
+          ok: true,
+          restoredCount,
+          message: `Restored ${restoredCount} annotation(s)`,
+        };
+      },
+    };
+
+    api.provideService(
+      "version.participant.literature-annotations",
+      annotationsParticipant,
+    );
 
     api.registerUI({
       i18n: {

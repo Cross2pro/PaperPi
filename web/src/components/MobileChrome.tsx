@@ -9,6 +9,7 @@ import {
   FolderGit2,
   FolderOpen,
   Globe,
+  History,
   Library,
   MoreHorizontal,
   Palette,
@@ -22,6 +23,7 @@ import { useI18n } from "../i18n/I18nContext";
 import { useLayout, type ResolvedMobileNavItem } from "../layout/LayoutContext";
 import type {
   PiStatus,
+  RuntimeInfo,
   StatusPillContribution,
   WorkspaceBlockContribution,
   WorkspaceMode,
@@ -60,6 +62,8 @@ function MobileNavIcon({
       return <StickyNote className={className} />;
     case "globe":
       return <Globe className={className} />;
+    case "history":
+      return <History className={className} />;
     default:
       return <Blocks className={className} />;
   }
@@ -69,6 +73,7 @@ interface MobileTopBarProps {
   mode: WorkspaceMode;
   hasWorkspace: boolean;
   workspaceName: string | null;
+  runtimeInfo?: RuntimeInfo | null;
   activeBlock?: WorkspaceBlockContribution;
   activeReadTitle?: string | null;
   compilerPill?: StatusPillContribution;
@@ -88,6 +93,7 @@ export function MobileTopBar({
   mode,
   hasWorkspace,
   workspaceName,
+  runtimeInfo,
   activeBlock,
   activeReadTitle,
   compilerPill,
@@ -238,6 +244,19 @@ export function MobileTopBar({
         <span className="text-[13.5px] font-semibold tracking-tight text-[#1A1A1A] shrink-0">
           PaperPi
         </span>
+        {runtimeInfo && (
+          <span
+            className={`px-1 py-px rounded text-[9.5px] font-mono-code font-semibold uppercase tracking-wide shrink-0 ${
+              runtimeInfo.env === "dev"
+                ? "bg-amber-100 text-amber-800 border border-amber-300/80"
+                : "bg-emerald-50 text-emerald-800 border border-emerald-200/90"
+            }`}
+          >
+            {runtimeInfo.env === "dev"
+              ? "DEV"
+              : runtimeInfo.label || `v${runtimeInfo.version}`}
+          </span>
+        )}
         <span className="text-[#6B6862] text-[12px] font-normal truncate">
           · {workspaceName || t("app.noProject")}
         </span>

@@ -258,4 +258,65 @@ export async function readNoteAsset(
   return new Uint8Array(await fsp.readFile(abs));
 }
 
+export async function restoreQuickNote(
+  workspaceRoot: string,
+  note: QuickNote,
+  imageBytes?: Uint8Array | null,
+): Promise<QuickNote> {
+  if (!workspaceRoot) {
+    throw new Error("No workspace folder is open.");
+  }
+  const nextSource: QuickNoteSource = note.source
+    ? { ...note.source }
+    : { kind: "standalone" };
+
+  if (imageBytes && imageBytes.byteLength > 0) {
+    const safeName = path.basename(nextSource.imageAsset || `${note.id}.png`);
+    const assetDir = path.resolve(workspaceRoot, ASSETS_DIR_REL);
+    await fsp.mkdir(assetDir, { recursive: true });
+    await fsp.writeFile(path.join(assetDir, safeName), imageBytes);
+    nextSource.imageAsset = safeName;
+  }
+
+  const now = new Date().toISOString();
+  const restored: QuickNote = {
+    ...note,
+    tags: normalizeNoteTags(note.tags, note.content),
+    source: nextSource,
+    updatedAt: now,
+  };
+
+  const all = await readNotesFile(workspaceRoot);
+  const idx = all.findIndex((n) => n.id === restored.id);
+  if (idx === -1) {
+    all.push(restored);
+  } else {
+    all[idx] = restored;
+  }
+  await writeNotesFile(workspaceRoot, all);
+  return restored;
+}
+
+export async function replaceAllQuickNotes(
+  workspaceRoot: string,
+  notes: QuickNote[],
+  assetMap: Map<string, Uint8Array>,
+): Promise<number> {
+  if (!workspaceRoot) {
+    throw new Error("No workspace folder is open.");
+  }
+  if (assetMap.size > 0) {
+    const assetDir = path.resolve(workspaceRoot, ASSETS_DIR_REL);
+    await fsp.mkdir(assetDir, { recursive: true });
+    for (const [key, bytes] of assetMap.entries()) {
+      if (!bytes || bytes.byteLength === 0) continue;
+      const safeName = path.basename(key);
+      if (!safeName || safeName.includes("..")) continue;
+      await fsp.writeFile(path.join(assetDir, safeName), bytes);
+    }
+  }
+  await writeNotesFile(workspaceRoot, [...notes]);
+  return notes.length;
+}
+
 export const QUICK_NOTES_STORAGE_REL = NOTES_DIR_REL;

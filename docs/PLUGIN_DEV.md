@@ -257,6 +257,95 @@ export const paperpi = definePaperPiSurface({
 
 ---
 
+### 第三条官方样板链：团队协作、权限与远程访问
+
+`team-hub` 把“写作 / 阅读 / 提问 / 远程访问”串成同一条协作链：它只是一个**链上的连接件**，对每个上游都是软增强（`enhances`），任何一环缺席，其余照常工作。
+
+```text
+[remote-access]  provideService "remote.access"  ·  pipe "remote:authorize"（仅限制）  ·  event "remote:session-opened"
+   │   邀请码带标签 team:<memberId>  ──►  会话 ➜ 成员 ➜ 角色（无需新增任何 Cookie / 登录系统）
+   ▼
+[team-hub]  角色 + 权限（团队 UI 与网关共用同一张「路由 ➜ 权限」表）
+   ├─ 写作  : file:saved / compile:done ➜ 动态流；开放的 audit:run ➜ 未解决的文件评审会出现在体检里；
+   │          preview.element-actions ➜「团队批注 / 向团队提问」（锚定到 file:line）
+   ├─ 阅读  : reader.selection-actions / annotation-actions / side-panels ➜ 评审讨论锚定到论文页码、高亮
+   ├─ 提问  : 同一个 Thread 模型，kind = question | review；可「让 Pi 起草回复」（标注为 AI 草稿）；
+   │          chat:before ➜ 把团队写作规范注入每次 Pi 对话；Level 0 Pi 工具 list/create/reply_team_thread
+   ├─ 笔记  : notes.card-actions ➜「分享给团队」
+   ├─ 版本  : version.participants ➜ 团队讨论随快照归档
+   └─ 向外开放（第 4 环）:
+        ├─ slot    : team.permissions · team.role-templates · team.panels · team.member-actions · team.thread-actions
+        ├─ pipe    : team:authorize（可改判）· team:resolve-actor（SSO/API-Key 身份源）· team:before-thread · team:before-activity
+        ├─ event   : team:thread-created / replied / status / assigned · team:member-* · team:role-changed · team:denied · team:activity
+        └─ service : team.access · team.threads · team.feed
+```
+
+**数据与存储**：`.paperpi/team/team.json`（成员 / 自定义角色 / 是否强制执行）、`threads.json`、`activity.jsonl`。只读打开、`GET` 路由、`setup()` 都不会创建这些文件；创建团队前整个插件处于休眠。`team.json` 损坏时网关**拒绝（fail closed）**，不会悄悄放开权限。
+
+**邀请流程**：Host 在「团队」页添加成员 ➜ 点「邀请」➜ `team-hub` 通过 `remote.access` 签发一次性授权码（标签 `team:<memberId>`）➜ 成员输入后，`x-paperpi-remote-session` 头（网关强制覆盖、客户端伪造无效）解析为成员身份。授权码与会话保存在 `remote-access` 内存中，重启后需要重新邀请。
+
+**权限模型**：权限 id 形如 `write.edit`，角色持有「授权」，可含通配符（`read.*`、`plugin:*:read`、`*`）。内置角色 `owner / editor / reviewer / viewer`，另可自定义角色；**非 owner 不能授予超出自己持有的权限**。路由到权限的解析顺序固定为：
+
+1. **Core 规则**（内核路由 + Team Hub 自身路由）——插件无法放宽；
+2. **插件贡献**（slot `team.permissions` 里声明的 `routes`）；
+3. **自动推导**：`/api/p/<id>/…` ➜ `plugin:<id>:read`（GET/HEAD）或 `plugin:<id>:write`；
+4. **未知的 `/api/**` 写操作** ➜ `host.admin`（默认拒绝）。
+
+Host（本机无 `x-paperpi-remote-session` 头）永远是 owner，不会被锁在外面。网关侧 `remote:authorize` 是**仅限制**管道：插件只能追加 `denials`，不能放宽 `remote-access` 自己的检查。
+
+#### 给你的插件接入权限（零耦合）
+
+```ts
+import { definePaperPiSurface, type TeamPermissionContribution } from "paperpi/sdk";
+
+export const paperpi = definePaperPiSurface({
+  manifest: { id: "stats-lab", name: "Stats Lab", version: "0.1.0", description: "Runs statistical checks." },
+  enhances: "team-hub", // 软增强：team-hub 不在场时，下面的贡献只是休眠
+  setup(api, ctx) {
+    // 1. 声明权限与它保护的路由（没有 team-hub 时无副作用）
+    api.contribute<TeamPermissionContribution>("team.permissions", {
+      id: "run-stats",
+      data: {
+        id: "stats.run",
+        label: "Run statistical checks",
+        group: "Stats",
+        routes: [{ method: "POST", pattern: "/api/p/stats-lab/runs/:id" }],
+      },
+    });
+    // 2. 提供现成角色
+    api.contribute("team.role-templates", {
+      id: "statistician",
+      data: { id: "statistician", label: "Statistician", permissions: ["read.*", "stats.*", "team.comment"] },
+    });
+    // 3. 往团队页加一个标签页 / 往成员行加按钮
+    api.contribute("team.panels", {
+      id: "stats-panel",
+      data: { id: "stats-panel", label: "Stats", viewRoute: "/api/p/stats-lab/ui/index.html", requires: "stats.run" },
+    });
+    // 4. 在插件内部做细粒度判断（始终做好 null 降级）
+    api.registerRoute("POST", "/runs/:id", async (req) => {
+      const access = ctx.getService<import("paperpi/sdk").TeamAccessService>("team.access");
+      const actor = await access?.resolveActor({ sessionId: req.rawRequest.headers.get("x-paperpi-remote-session") });
+      if (access && actor && !(await access.can(actor, "stats.run", { kind: "dataset", id: req.params.id }))) {
+        return { status: 403, body: { error: "Not allowed" } };
+      }
+      return { ok: true };
+    });
+    // 5. 加一条策略（例如发布冻结、按文档 ACL、时间窗）：`team:authorize` 可以改判
+    api.pipe("team:authorize", (p: import("paperpi/sdk").TeamAuthorizePayload) => {
+      if (p.permission === "write.edit" && isFreezeWindow()) {
+        p.decision = { allow: false, reason: "Release freeze", source: "stats-lab" };
+      }
+      return p;
+    });
+  },
+});
+```
+
+> 身份源插件（SSO、API-Key、企业目录）监听 `team:resolve-actor`，把 `payload.actor` 填成自己的 `TeamActor` 即可替换默认的「邀请码 ➜ 成员」解析，Team Hub 与网关会自动使用新身份。
+
+---
+
 ### 内置插件链式能力地图（Built-in Plugin Chain Map）
 
 | 插件 ID | 角色与 `enhances` | 向外开放的插槽（Slots） | 开放的管道与事件（Pipes / Events） | 提供的服务（Services） |
@@ -269,7 +358,9 @@ export const paperpi = definePaperPiSurface({
 | `synctex-bridge` | 源码↔PDF 语义定位桥<br>（`enhances: tectonic-compiler`） | `preview.element-actions` | `synctex:semantic-map`<br>`synctex:ready` | `synctex.bridge` |
 | `theme-studio` | 主题引擎与调色盘（Dogfood） | `theme.presets` | `theme:before-apply`<br>`theme:changed` | `theme.controller` |
 | `locale-zh-cn` | 简体中文语言包与排版工具<br>（`enhances: citation-guard, tectonic-compiler`） | — | `locale:changed`<br>消费 `chat:before` / `audit:run` / `rewrite:after` | `locale.controller` |
-| `remote-access` | 远程访问网关 | — | `remote-access:status`（SSE） | — |
+| `version-hub` | 免 Git 时光枢纽（Dogfood）<br>（`enhances: tectonic-compiler, quick-notes, literature-hub, citation-guard`） | `version.participants`<br>`version.snapshot-actions`<br>`version.compare-actions` | `version:before-save` / `version:after-save`<br>`version:saved` / `restored` / `item-recovered`<br>消费 `file:saved` / `compile:done` / `rewrite:before` / `notes:before-delete` / `reader:annotation:before-*` | `version.hub`<br>`version.participant.manuscript` |
+| `remote-access` | 远程访问网关（对协作插件开放） | — | `remote:authorize`（**仅限制型**管道，HTTP 与 WebSocket 升级都会经过）<br>`remote:session-opened` / `remote:session-revoked`<br>`remote-access:status`（SSE） | `remote.access` |
+| `team-hub` | 团队协作枢纽（Dogfood）<br>（`enhances: remote-access, literature-hub, quick-notes, tectonic-compiler, synctex-bridge, citation-guard, version-hub`） | `team.permissions`<br>`team.role-templates`<br>`team.panels`<br>`team.member-actions`<br>`team.thread-actions` | `team:authorize` / `team:resolve-actor`<br>`team:before-thread` / `team:before-activity`<br>`team:created` / `member-added` / `member-updated` / `member-removed` / `member-invited`<br>`team:role-changed` / `thread-created` / `thread-replied` / `thread-status` / `thread-assigned`<br>`team:activity` / `team:denied`<br>消费 `remote:authorize` / `file:saved` / `compile:done` / `audit:run` / `chat:before` / `reader:annotation:created` / `notes:created` / `remote:session-opened` | `team.access`<br>`team.threads`<br>`team.feed`<br>`version.participant.team-hub` |
 | `magpie-providers` | **刻意保持极简叶子**：Level 0 Pi 供应商适配器 | — | — | — |
 
 > 注：`magpie-providers` 本质上是接在 Pi 原生 `registerProvider` 扩展点上的终端适配器，**该留插口的枢纽插件积极留口，该保持纯叶子的适配器刻意从简**，避免为了“链式”而引入无谓抽象。
@@ -505,7 +596,9 @@ export const paperpi = definePaperPiSurface({
   - **构建与诊断链**：`compile:before`、`compile:after`、`synctex:semantic-map`（事件 `synctex:ready`）、`audit:run`（事件 `audit:completed`）。
   - **插图创作链**：`figures:before-save`、`figures:before-export`（事件 `figures:saved`、`figures:exported`、`figures:deleted`）。
   - **阅读与笔记链**：`reader:annotation:before-create`（事件 `reader:annotation:created` / `deleted`）、`notes:before-save`（事件 `notes:created` / `updated` / `deleted`）。
+  - **版本管理与跨插件归档链**：`version:before-save` / `version:after-save`（事件 `version:saved` / `restored` / `item-recovered`），并通过 `version.participants`、`version.snapshot-actions`、`version.compare-actions` 插槽与 `version.hub` 服务支持任意第三方数据域参与快照归档、差异摘要与单条找回。
   - **外观与本地化**：`theme:before-apply`（事件 `theme:changed`）、`locale:changed`。
+  - **远程网关与团队协作链**：`remote:authorize`（仅限制，追加 `payload.denials`）、`remote:session-opened` / `remote:session-revoked`；`team:authorize`、`team:resolve-actor`、`team:before-thread`、`team:before-activity`（事件 `team:thread-created` / `thread-replied` / `thread-status` / `member-*` / `role-changed` / `denied` / `activity`）。
   - 任意 `${string}:${string}` 钩子名都可通过 `ctx.runPipe(hook, payload)` 发起，并由其他插件通过 `api.pipe(hook, handler)` 串联变换。
 
 ### Level 2：iframe `postMessage` 桥接协议
@@ -534,3 +627,4 @@ export const paperpi = definePaperPiSurface({
 3. **类型检查**：运行 `npm run typecheck`，确保服务端与前端零报错。
 4. **测试验证**：运行 `npm test`（含 `tests/plugin-host.test.ts` 的架构边界检查、`tests/plugin-chain.test.ts` 的链式集成检查与 `tests/locale-zh-cn.test.ts` 的多语言检查）并为你新增的插件补充单元测试。
 5. **生产构建**：如修改了 `web/` 前端代码，运行 `npm run build` 确认 Vite 构建无误。
+6. **权限边界**（若你的插件暴露写操作路由）：在 `team.permissions` 里声明对应权限与路由；未声明时会按 `plugin:<id>:write` 自动保护，团队角色里只有 `editor` / `owner` 默认拥有。

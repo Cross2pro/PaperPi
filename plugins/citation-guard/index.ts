@@ -81,7 +81,7 @@ export const paperpi = definePaperPiSurface({
       "Preserves \\cite, \\ref, \\label, and math expressions across inline rewrites and audits BibTeX keys.",
     builtin: true,
   },
-  enhances: "tectonic-compiler",
+  enhances: ["tectonic-compiler", "version-hub"],
 
   setup(api, ctx) {
     const runUnifiedAudit = async (workspaceRoot: string) => {
@@ -211,6 +211,25 @@ export const paperpi = definePaperPiSurface({
     api.provideService("citation.guard", {
       auditWorkspace: () => runUnifiedAudit(ctx.workspaceRoot),
       checkRewriteSafety,
+    });
+
+    api.pipe<{
+      kind?: string;
+      tagName?: string;
+      warnings?: string[];
+    }>("version:before-save", async (payload) => {
+      if (payload.kind !== "tag" || !ctx.workspaceRoot) return payload;
+      const report = await runAuditInDir(ctx.workspaceRoot);
+      if (report.missingInBib.length > 0) {
+        const missingKeys = [...new Set(report.missingInBib.map((m) => m.key))];
+        const preview = missingKeys.slice(0, 5).join(", ");
+        const suffix = missingKeys.length > 5 ? ", …" : "";
+        payload.warnings = payload.warnings || [];
+        payload.warnings.push(
+          `Citation Guard: ${report.missingInBib.length} missing BibTeX citation(s) (${preview}${suffix})`,
+        );
+      }
+      return payload;
     });
 
     api.pipe("rewrite:after", (payload) => {

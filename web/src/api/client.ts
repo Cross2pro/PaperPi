@@ -4,6 +4,7 @@ import type {
   DocumentSemanticMap,
   FileTreeNode,
   FsBrowseResponse,
+  HealthResponse,
   LibraryPaper,
   OutlineItem,
   PaperAnnotation,
@@ -83,6 +84,7 @@ export async function consumeSSE(
 }
 
 export const api = {
+  getHealth: () => jsonFetch<HealthResponse>("/api/health"),
   getWorkspace: () => jsonFetch<WorkspaceInfo>("/api/workspace"),
   switchWorkspace: (path: string) =>
     jsonFetch<WorkspaceInfo>("/api/workspace", {

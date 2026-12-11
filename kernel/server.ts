@@ -13,6 +13,7 @@ import { resolveWorkspacePath, WorkspaceService } from "./workspace.ts";
 import { SkillsService } from "./skills.ts";
 import { PluginHost } from "./plugin-host.ts";
 import { PiRuntime } from "./pi-runtime.ts";
+import { readRuntimeInfo, type PaperPiRuntimeInfo } from "./runtime-info.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -33,6 +34,7 @@ export interface PaperPiKernel {
   skills: SkillsService;
   pluginHost: PluginHost;
   piRuntime: PiRuntime;
+  runtimeInfo: PaperPiRuntimeInfo;
   shutdown(): Promise<void>;
 }
 
@@ -319,6 +321,7 @@ export async function createPaperPiApp(opts?: {
   pluginHost.setStreamCompletion((opts) => piRuntime.streamCompletion(opts));
 
   const app = new Hono();
+  const runtimeInfo = readRuntimeInfo(repoRoot);
 
   // --- Health & Live Events ---
   app.get("/api/health", (c) =>
@@ -326,6 +329,7 @@ export async function createPaperPiApp(opts?: {
       ok: true,
       workspaceRoot: workspace.getRoot(),
       pluginsLoaded: pluginHost.listPlugins().filter((p) => p.enabled).length,
+      runtime: runtimeInfo,
     }),
   );
 
@@ -1376,6 +1380,7 @@ export async function createPaperPiApp(opts?: {
     skills,
     pluginHost,
     piRuntime,
+    runtimeInfo,
     async shutdown() {
       await piRuntime.shutdown();
       await workspace.stopWatcher();
@@ -1393,7 +1398,14 @@ async function main() {
     port,
   });
 
-  console.log(`[paperpi] kernel listening on http://127.0.0.1:${port}`);
+  const rt = kernel.runtimeInfo;
+  const tag =
+    rt.env === "release"
+      ? `release ${rt.releaseId || `v${rt.version}`}`
+      : `${rt.env} v${rt.version}`;
+  console.log(`[paperpi] (${tag}) listening on http://127.0.0.1:${port}`);
+  console.log(`[paperpi] app root: ${rt.appRoot}`);
+  console.log(`[paperpi] state dir: ${rt.stateDir}`);
   console.log(`[paperpi] active workspace: ${kernel.workspace.getRoot()}`);
 
   const stop = async () => {

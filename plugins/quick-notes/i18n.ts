@@ -7,6 +7,8 @@ export const QUICK_NOTES_ZH_CN: LocaleFragment = {
     "Capture this PDF element snapshot and source location into Quick Notes":
       "将此 PDF 元素截图与源码定位保存到快笔记",
     "Quick Notes": "随心笔记",
+    "Standalone & PDF-linked quick notes with captured screenshots":
+      "包含框选截图的独立与文献关联随心笔记",
     "Notes": "笔记",
     "Standalone & PDF-linked quick notes with open extension slots":
       "数据独立、可挂接阅读器并向外开放插槽的随心笔记积木",
