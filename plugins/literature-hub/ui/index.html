@@ -1,0 +1,649 @@
+<!doctype html>
+<html lang="en" data-i18n-title="PaperPi · Literature Hub">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PaperPi · Literature Hub</title>
+<script src="/api/surface-i18n.js"></script>
+<script src="/api/surface-theme.js"></script>
+<style>
+  :root {
+    --bg-chrome: #F9F8F6;
+    --bg-card: #FFFFFF;
+    --bg-rail: #F3F1EC;
+    --bg-subtle: #FAF9F7;
+    --bg-hover: #E8E5DE;
+    --bg-input: #FDFCFB;
+    --border: #E7E5E0;
+    --border-strong: #D6D3CC;
+    --border-subtle: #F0EEE9;
+    --ink: #1A1A1A;
+    --muted: #6B6862;
+    --accent: #2B4C7E;
+    --accent-hover: #223D66;
+    --accent-fg: #FFFFFF;
+    --accent-soft: #EEF3F9;
+    --accent-border: #D4DFEE;
+    --ok-bg: #ECFDF3;
+    --ok-ink: #166534;
+    --status-ok-border: #BBF7D0;
+    --warn-bg: #FEF6E7;
+    --warn-ink: #9A5B13;
+    --status-error-bg: #FDECEC;
+    --status-error-fg: #B42318;
+    --status-error-border: #F5C2C0;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; width: 100%;
+    background: var(--bg-chrome);
+    color: var(--ink);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .layout { display: flex; height: 100%; width: 100%; overflow: hidden; }
+  .rail {
+    width: 220px; min-width: 165px; max-width: 420px; flex-shrink: 0; background: var(--bg-rail);
+    border-right: 1px solid var(--border); padding: 12px 10px;
+    display: flex; flex-direction: column; gap: 14px; overflow-y: auto;
+  }
+  .splitter {
+    width: 6px; margin-left: -3px; margin-right: -3px; cursor: col-resize;
+    flex-shrink: 0; z-index: 20; position: relative;
+  }
+  .splitter::after {
+    content: ""; position: absolute; top: 0; bottom: 0; left: 2.5px; width: 1.5px;
+    background: transparent; transition: background 0.12s;
+  }
+  .splitter:hover::after, .splitter.dragging::after { background: var(--accent); }
+  .rail-title {
+    font-size: 10.5px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.06em; color: var(--muted); padding: 0 6px 4px;
+  }
+  .nav-btn {
+    width: 100%; display: flex; align-items: center; justify-content: space-between;
+    border: 0; background: transparent; border-radius: 6px;
+    padding: 6px 8px; font-size: 12.5px; color: var(--muted); cursor: pointer; text-align: left;
+  }
+  .nav-btn:hover { background: var(--bg-hover, #E8E5DE); color: var(--ink); }
+  .nav-btn.active { background: var(--bg-card, #FFFFFF); color: var(--accent); font-weight: 600; border: 1px solid var(--border); }
+  .count-pill { font-size: 11px; color: var(--muted); font-family: "JetBrains Mono", monospace; }
+  .tag-wrap { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 4px; }
+  .tag-chip {
+    border: 1px solid var(--border); background: var(--bg-card, #FFFFFF); color: var(--muted);
+    border-radius: 999px; padding: 2px 8px; font-size: 11px; cursor: pointer;
+  }
+  .tag-chip.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border, #D4DFEE); font-weight: 500; }
+
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .topbar {
+    background: var(--bg-card, #FFFFFF); border-bottom: 1px solid var(--border);
+    padding: 10px 18px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  .search-box {
+    flex: 1; min-width: 220px; display: flex; align-items: center; gap: 8px;
+    border: 1px solid var(--border-strong); border-radius: 6px; padding: 5px 10px; background: var(--bg-input, #FDFCFB);
+  }
+  .search-box:focus-within { border-color: var(--accent); }
+  .search-box input {
+    flex: 1; border: 0; outline: 0; background: transparent; font-size: 13px; color: var(--ink);
+  }
+  select, input.mini {
+    border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px;
+    font-size: 12px; background: var(--bg-card, #FFFFFF); color: var(--ink); outline: none;
+  }
+  .btn {
+    border: 1px solid var(--border); background: var(--bg-card, #FFFFFF); color: var(--ink);
+    border-radius: 6px; padding: 5px 11px; font-size: 12px; font-weight: 500;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+  }
+  .btn:hover { background: var(--bg-rail); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg, #FFFFFF); }
+  .btn.primary:hover { background: var(--accent-hover, #223D66); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .content { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 18px; }
+  .section-head {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em;
+  }
+  .cards { display: flex; flex-direction: column; gap: 10px; }
+  .card {
+    background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px;
+    padding: 13px 15px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .card-title { font-size: 13.5px; font-weight: 600; color: var(--ink); line-height: 1.38; margin: 0; }
+  .card-meta { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .badge {
+    font-size: 11px; padding: 1px 7px; border-radius: 4px;
+    background: var(--bg-rail); border: 1px solid var(--border); color: var(--muted);
+  }
+  .badge.accent { background: var(--accent-soft); border-color: var(--accent-border, #D4DFEE); color: var(--accent); }
+  .badge.ok { background: var(--ok-bg); border-color: var(--status-ok-border, #BBF7D0); color: var(--ok-ink); }
+  .abstract { font-size: 12px; color: var(--muted); line-height: 1.5; margin: 2px 0; }
+  .card-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding-top: 4px; border-top: 1px solid var(--border-subtle, #F3F1EC); }
+  .btn-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .note-input {
+    width: 100%; border: 1px solid var(--border-subtle, #F0EEE9); background: var(--bg-subtle, #FAF9F7); border-radius: 6px;
+    padding: 6px 9px; font-size: 12px; color: var(--ink); resize: vertical; outline: none;
+  }
+  .note-input:focus { border-color: var(--accent); background: var(--bg-card, #FFFFFF); }
+  .toast {
+    padding: 7px 12px; border-radius: 6px; font-size: 12px;
+    background: var(--accent-soft); border: 1px solid var(--accent-border, #D4DFEE); color: var(--accent);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .toast.error { background: var(--status-error-bg, #FDECEC); border-color: var(--status-error-border, #F5C2C0); color: var(--status-error-fg, #B42318); }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="rail">
+    <div>
+      <div class="rail-title" data-i18n="Quick Import">Quick Import</div>
+      <form id="arxiv-form" style="display:flex; flex-direction:column; gap:6px; padding: 0 2px;">
+        <input id="arxiv-input" class="mini" data-i18n-placeholder="arXiv ID (e.g. 2307.08691)" placeholder="arXiv ID (e.g. 2307.08691)" />
+        <div style="display:flex; gap:6px;">
+          <button type="submit" class="btn primary" style="flex:1; justify-content:center;" data-i18n="+ arXiv">+ arXiv</button>
+          <button type="button" id="upload-btn" class="btn" title="Upload PDF" data-i18n="Upload" data-i18n-title="Upload PDF">Upload</button>
+        </div>
+        <input id="file-input" type="file" accept="application/pdf,.pdf" hidden />
+      </form>
+    </div>
+
+    <div>
+      <div class="rail-title" data-i18n="Reading Status">Reading Status</div>
+      <div id="status-filters"></div>
+    </div>
+
+    <div>
+      <div class="rail-title" data-i18n="Tags">Tags</div>
+      <div id="tag-filters" class="tag-wrap"></div>
+    </div>
+  </aside>
+
+  <div id="rail-splitter" class="splitter" title="Drag to resize"></div>
+
+  <main class="main">
+    <div class="topbar">
+      <div class="search-box">
+        <input id="query-input" data-i18n-placeholder="Search online papers (e.g. sparse attention routing) or filter local library…" placeholder="Search online papers (e.g. sparse attention routing) or filter local library…" />
+      </div>
+      <select id="source-select" title="Search Source" data-i18n-title="Search Source">
+        <option value="auto" data-i18n="Auto (S2 + arXiv)">Auto (S2 + arXiv)</option>
+        <option value="arxiv">arXiv</option>
+        <option value="semantic-scholar">Semantic Scholar</option>
+        <option value="crossref" data-i18n="Crossref (DOI)">Crossref (DOI)</option>
+      </select>
+      <button type="button" id="search-btn" class="btn primary" data-i18n="Search Online">Search Online</button>
+      <button type="button" id="clear-search-btn" class="btn" style="display:none;" data-i18n="Clear Results">Clear Results</button>
+    </div>
+
+    <div class="content">
+      <div id="toast-area"></div>
+
+      <div id="online-section" style="display:none; flex-direction:column; gap:10px;">
+        <div class="section-head">
+          <span id="online-title">Online Search Results</span>
+        </div>
+        <div id="online-cards" class="cards"></div>
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:10px;">
+        <div class="section-head">
+          <span id="library-title">Workspace Library (0)</span>
+          <span class="mono" style="font-size:11px; text-transform:none; font-weight:400;" data-i18n="Synced with references.bib">Synced with references.bib</span>
+        </div>
+        <div id="library-cards" class="cards"></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+(function () {
+  const BASE = "/api/p/literature-hub";
+  const state = {
+    papers: [],
+    onlineResults: [],
+    statusFilter: "all",
+    tagFilter: "",
+    localQuery: "",
+    busy: false,
+  };
+
+  const statusFiltersEl = document.getElementById("status-filters");
+  const tagFiltersEl = document.getElementById("tag-filters");
+  const onlineSection = document.getElementById("online-section");
+  const onlineCards = document.getElementById("online-cards");
+  const onlineTitle = document.getElementById("online-title");
+  const libraryCards = document.getElementById("library-cards");
+  const libraryTitle = document.getElementById("library-title");
+  const queryInput = document.getElementById("query-input");
+  const sourceSelect = document.getElementById("source-select");
+  const clearSearchBtn = document.getElementById("clear-search-btn");
+  const toastArea = document.getElementById("toast-area");
+
+  const tx = (s) => (window.PaperPiI18n ? window.PaperPiI18n.tx(s) : s);
+  window.PaperPiI18n?.onChange(() => render());
+
+  function showToast(msg, isError) {
+    toastArea.innerHTML = "";
+    if (!msg) return;
+    const div = document.createElement("div");
+    div.className = "toast" + (isError ? " error" : "");
+    div.textContent = tx(msg);
+    const close = document.createElement("button");
+    close.className = "btn";
+    close.style.padding = "2px 6px";
+    close.textContent = "×";
+    close.onclick = () => (toastArea.innerHTML = "");
+    div.appendChild(close);
+    toastArea.appendChild(div);
+  }
+
+  function esc(str) {
+    return String(str || "").replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[c]));
+  }
+
+  async function apiJson(url, init) {
+    const res = await fetch(url, init);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "Request failed");
+    return data;
+  }
+
+  async function loadPapers() {
+    const data = await apiJson(BASE + "/papers");
+    state.papers = data.papers || [];
+    render();
+  }
+
+  function renderFilters() {
+    const counts = { all: state.papers.length, unread: 0, reading: 0, cited: 0, baseline: 0 };
+    const tagsMap = new Map();
+    for (const p of state.papers) {
+      counts[p.status] = (counts[p.status] || 0) + 1;
+      for (const t of p.tags || []) {
+        tagsMap.set(t, (tagsMap.get(t) || 0) + 1);
+      }
+    }
+
+    const defs = [
+      ["all", "All Papers"],
+      ["unread", "Unread"],
+      ["reading", "Reading"],
+      ["cited", "Cited in Draft"],
+      ["baseline", "Key Baselines"],
+    ];
+    statusFiltersEl.innerHTML = "";
+    for (const [id, label] of defs) {
+      const btn = document.createElement("button");
+      btn.className = "nav-btn" + (state.statusFilter === id ? " active" : "");
+      btn.innerHTML = `<span>${esc(tx(label))}</span><span class="count-pill">${counts[id] || 0}</span>`;
+      btn.onclick = () => { state.statusFilter = id; render(); };
+      statusFiltersEl.appendChild(btn);
+    }
+
+    tagFiltersEl.innerHTML = "";
+    if (tagsMap.size === 0) {
+      tagFiltersEl.innerHTML = `<span style="font-size:11px; color:var(--muted);">${esc(tx("No tags yet"))}</span>`;
+    } else {
+      for (const [tag, cnt] of [...tagsMap.entries()].sort()) {
+        const chip = document.createElement("button");
+        chip.className = "tag-chip" + (state.tagFilter === tag ? " active" : "");
+        chip.textContent = `${tag} (${cnt})`;
+        chip.onclick = () => {
+          state.tagFilter = state.tagFilter === tag ? "" : tag;
+          render();
+        };
+        tagFiltersEl.appendChild(chip);
+      }
+    }
+  }
+
+  function renderOnline() {
+    if (state.onlineResults.length === 0) {
+      onlineSection.style.display = "none";
+      clearSearchBtn.style.display = "none";
+      return;
+    }
+    onlineSection.style.display = "flex";
+    clearSearchBtn.style.display = "inline-flex";
+    onlineTitle.textContent = tx(`Online Search Results (${state.onlineResults.length})`);
+    onlineCards.innerHTML = "";
+
+    for (const item of state.onlineResults) {
+      const card = document.createElement("div");
+      card.className = "card";
+      const authorLine = (item.authors || []).slice(0, 4).join(", ") + ((item.authors || []).length > 4 ? " et al." : "");
+      card.innerHTML = `
+        <div class="card-top">
+          <div>
+            <h3 class="card-title">${esc(item.title)}</h3>
+            <div class="card-meta" style="margin-top:4px;">
+              <span>${esc(authorLine)}</span>
+              <span>·</span>
+              <span>${esc(item.year)}</span>
+              ${item.venue ? `<span class="badge">${esc(item.venue)}</span>` : ""}
+              ${typeof item.citationCount === "number" ? `<span class="badge accent">${esc(tx(`${item.citationCount} cites`))}</span>` : ""}
+              <span class="badge mono">${esc(item.source)}</span>
+            </div>
+          </div>
+          <div class="btn-group">
+            ${item.pdfUrl ? `<button class="btn primary" data-act="import-pdf">${esc(tx("Save + PDF + Cite"))}</button>` : ""}
+            <button class="btn" data-act="import-bib">${esc(tx("Save BibTeX"))}</button>
+          </div>
+        </div>
+        ${item.abstract ? `<p class="abstract">${esc(item.abstract.slice(0, 320))}${item.abstract.length > 320 ? "…" : ""}</p>` : ""}
+      `;
+
+      const importFn = async (downloadPdf) => {
+        try {
+          showToast(`Importing "${item.title.slice(0, 40)}"…`);
+          const res = await apiJson(BASE + "/import", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ...item, downloadPdf }),
+          });
+          state.papers = res.papers || [];
+          render();
+          window.parent.postMessage({ type: "paperpi:refresh" }, "*");
+          showToast(`Saved ${res.bibtexKey} to library${res.paper?.hasPdf ? " (PDF downloaded)" : ""}.`);
+        } catch (err) {
+          showToast(err.message, true);
+        }
+      };
+
+      const pdfBtn = card.querySelector('[data-act="import-pdf"]');
+      if (pdfBtn) pdfBtn.onclick = () => importFn(true);
+      card.querySelector('[data-act="import-bib"]').onclick = () => importFn(false);
+      onlineCards.appendChild(card);
+    }
+  }
+
+  function renderLibrary() {
+    const q = state.localQuery.trim().toLowerCase();
+    const filtered = state.papers.filter((p) => {
+      if (state.statusFilter !== "all" && p.status !== state.statusFilter) return false;
+      if (state.tagFilter && !(p.tags || []).includes(state.tagFilter)) return false;
+      if (q) {
+        const hay = `${p.title} ${p.authors} ${p.bibtexKey || ""} ${p.note || ""} ${(p.tags || []).join(" ")}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    libraryTitle.textContent = tx(`Workspace Library (${filtered.length})`);
+    libraryCards.innerHTML = "";
+
+    if (filtered.length === 0) {
+      libraryCards.innerHTML = `<div class="card" style="color:var(--muted); font-size:12.5px;">${esc(tx("No matching papers. Search online above or import an arXiv ID."))}</div>`;
+      return;
+    }
+
+    for (const paper of filtered) {
+      const card = document.createElement("div");
+      card.className = "card";
+      const citeKey = paper.bibtexKey || paper.id;
+
+      card.innerHTML = `
+        <div class="card-top">
+          <div style="min-width:0; flex:1;">
+            <h3 class="card-title">${esc(paper.title)}</h3>
+            <div class="card-meta" style="margin-top:4px;">
+              <span>${esc(paper.authors)}</span>
+              ${paper.year ? `<span>· ${esc(paper.year)}</span>` : ""}
+              ${paper.venue ? `<span class="badge">${esc(paper.venue)}</span>` : ""}
+              ${paper.hasPdf ? `<span class="badge ok">${esc(tx("PDF Ready"))}</span>` : `<span class="badge">BibTeX</span>`}
+              <span class="badge mono">\\cite{${esc(citeKey)}}</span>
+            </div>
+          </div>
+          <select data-act="status" title="${esc(tx("Reading Status"))}">
+            <option value="unread" ${paper.status === "unread" ? "selected" : ""}>${esc(tx("Unread"))}</option>
+            <option value="reading" ${paper.status === "reading" ? "selected" : ""}>${esc(tx("Reading"))}</option>
+            <option value="cited" ${paper.status === "cited" ? "selected" : ""}>${esc(tx("Cited"))}</option>
+            <option value="baseline" ${paper.status === "baseline" ? "selected" : ""}>${esc(tx("Baseline"))}</option>
+          </select>
+        </div>
+
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          ${(paper.tags || []).map((t) => `<span class="badge accent" data-del-tag="${esc(t)}" style="cursor:pointer;" title="${esc(tx("Click to remove tag"))}">#${esc(t)} ×</span>`).join("")}
+          <input class="mini" data-act="add-tag" placeholder="${esc(tx("+ tag (Enter)"))}" style="width:110px; padding:2px 7px; font-size:11px;" />
+        </div>
+
+        <textarea class="note-input" rows="2" data-act="note" placeholder="${esc(tx("Add structured takeaways, gaps, or baseline notes…"))}">${esc(paper.note || "")}</textarea>
+
+        <div class="card-actions">
+          <div class="btn-group">
+            <button class="btn" data-act="copy-cite">${esc(tx(`Copy \\cite{${citeKey}}`))}</button>
+            <button class="btn" data-act="insert-cite">${esc(tx("Insert \\cite → Related Work"))}</button>
+            ${paper.hasPdf ? `<button class="btn primary" data-act="open-read">${esc(tx("Open in Read →"))}</button>` : ""}
+          </div>
+          <button class="btn" data-act="delete" style="color:var(--status-error-fg, #B42318);">${esc(tx("Remove"))}</button>
+        </div>
+      `;
+
+      card.querySelector('[data-act="status"]').onchange = async (e) => {
+        const res = await apiJson(BASE + "/papers/" + encodeURIComponent(paper.id), {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: e.target.value }),
+        });
+        state.papers = res.papers || [];
+        render();
+      };
+
+      card.querySelectorAll("[data-del-tag]").forEach((el) => {
+        el.onclick = async () => {
+          const nextTags = (paper.tags || []).filter((t) => t !== el.dataset.delTag);
+          const res = await apiJson(BASE + "/papers/" + encodeURIComponent(paper.id), {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ tags: nextTags }),
+          });
+          state.papers = res.papers || [];
+          render();
+        };
+      });
+
+      card.querySelector('[data-act="add-tag"]').onkeydown = async (e) => {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        const val = e.target.value.trim().replace(/^#/, "");
+        if (!val) return;
+        const nextTags = [...new Set([...(paper.tags || []), val])];
+        const res = await apiJson(BASE + "/papers/" + encodeURIComponent(paper.id), {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tags: nextTags }),
+        });
+        state.papers = res.papers || [];
+        render();
+      };
+
+      card.querySelector('[data-act="note"]').onblur = async (e) => {
+        if (e.target.value === (paper.note || "")) return;
+        const res = await apiJson(BASE + "/papers/" + encodeURIComponent(paper.id), {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ note: e.target.value }),
+        });
+        state.papers = res.papers || [];
+      };
+
+      card.querySelector('[data-act="copy-cite"]').onclick = (e) => {
+        navigator.clipboard?.writeText(`\\cite{${citeKey}}`);
+        e.target.textContent = tx("Copied!");
+        setTimeout(() => (e.target.textContent = tx(`Copy \\cite{${citeKey}}`)), 1200);
+      };
+
+      card.querySelector('[data-act="insert-cite"]').onclick = () => {
+        window.parent.postMessage({
+          type: "paperpi:insert-tex",
+          file: "sections/02-related.tex",
+          snippet: `Prior work~\\cite{${citeKey}} investigates ${paper.title}.`,
+          navigateToWrite: true,
+        }, "*");
+      };
+
+      const readBtn = card.querySelector('[data-act="open-read"]');
+      if (readBtn) {
+        readBtn.onclick = () => {
+          window.parent.postMessage({
+            type: "paperpi:navigate",
+            mode: "read",
+            paperId: paper.id,
+          }, "*");
+        };
+      }
+
+      card.querySelector('[data-act="delete"]').onclick = async () => {
+        const res = await apiJson(BASE + "/papers/" + encodeURIComponent(paper.id), {
+          method: "DELETE",
+        });
+        state.papers = res.papers || [];
+        render();
+      };
+
+      libraryCards.appendChild(card);
+    }
+  }
+
+  function render() {
+    renderFilters();
+    renderOnline();
+    renderLibrary();
+  }
+
+  async function runOnlineSearch() {
+    const q = queryInput.value.trim();
+    if (!q) return;
+    const btn = document.getElementById("search-btn");
+    btn.disabled = true;
+    btn.textContent = tx("Searching…");
+    try {
+      const res = await apiJson(
+        `${BASE}/search?q=${encodeURIComponent(q)}&source=${encodeURIComponent(sourceSelect.value)}&limit=8`,
+      );
+      state.onlineResults = res.results || [];
+      if (res.errors && res.errors.length > 0 && state.onlineResults.length === 0) {
+        showToast(res.errors.join(" · "), true);
+      } else {
+        showToast("");
+      }
+      render();
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = tx("Search Online");
+    }
+  }
+
+  document.getElementById("search-btn").onclick = runOnlineSearch;
+  clearSearchBtn.onclick = () => {
+    state.onlineResults = [];
+    render();
+  };
+  queryInput.oninput = (e) => {
+    state.localQuery = e.target.value;
+    renderLibrary();
+  };
+  queryInput.onkeydown = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      runOnlineSearch();
+    }
+  };
+
+  document.getElementById("arxiv-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const inp = document.getElementById("arxiv-input");
+    const raw = inp.value.trim();
+    if (!raw) return;
+    try {
+      showToast(`Fetching arXiv:${raw}…`);
+      const res = await apiJson(BASE + "/arxiv", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ arxivId: raw }),
+      });
+      inp.value = "";
+      state.papers = res.papers || [];
+      render();
+      window.parent.postMessage({ type: "paperpi:refresh" }, "*");
+      showToast(`Imported ${res.paper?.title || raw} (\\cite{${res.bibtexKey}}).`);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  };
+
+  document.getElementById("upload-btn").onclick = () =>
+    document.getElementById("file-input").click();
+  document.getElementById("file-input").onchange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    try {
+      const res = await apiJson(BASE + "/upload", { method: "POST", body: fd });
+      state.papers = res.papers || [];
+      render();
+      showToast(`Uploaded ${file.name}.`);
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      e.target.value = "";
+    }
+  };
+
+  window.PaperPiI18n?.ready();
+  loadPapers().catch((err) => showToast(err.message, true));
+
+  (function initSplitter() {
+    const rail = document.querySelector(".rail");
+    const splitter = document.getElementById("rail-splitter");
+    if (!rail || !splitter) return;
+    const KEY = "paperpi.pane.lit.left";
+    try {
+      const saved = Number(localStorage.getItem(KEY));
+      if (Number.isFinite(saved) && saved >= 165 && saved <= 420) {
+        rail.style.width = saved + "px";
+      }
+    } catch {}
+    splitter.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      splitter.classList.add("dragging");
+      let lastX = e.clientX;
+      let width = rail.getBoundingClientRect().width;
+      const move = (ev) => {
+        const dx = ev.clientX - lastX;
+        lastX = ev.clientX;
+        width = Math.max(165, Math.min(420, width + dx));
+        rail.style.width = width + "px";
+      };
+      const stop = () => {
+        splitter.classList.remove("dragging");
+        try { localStorage.setItem(KEY, String(Math.round(width))); } catch {}
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", stop);
+        window.removeEventListener("pointercancel", stop);
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", stop);
+      window.addEventListener("pointercancel", stop);
+    });
+    splitter.addEventListener("dblclick", () => {
+      rail.style.width = "220px";
+      try { localStorage.setItem(KEY, "220"); } catch {}
+    });
+  })();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,33 @@
+{
+  "projectId": "16975055892001505298",
+  "projectTitle": "PaperPi — Minimalist Paper IDE",
+  "projectUrl": "https://stitch.google.com/projects/16975055892001505298",
+  "designSystemId": "11493261484785316936",
+  "designSystemName": "PaperPi Warm Paper Studio",
+  "screens": [
+    {
+      "slug": "01-write-studio",
+      "title": "PaperPi Write Studio",
+      "screenId": "68b681e2ea704b3799ab4a5e4d58815c",
+      "screenUrl": "https://stitch.google.com/projects/16975055892001505298?node-id=68b681e2ea704b3799ab4a5e4d58815c",
+      "htmlPath": "/Users/lee/.t3/projects/paperpi/design/stitch/01-write-studio.html",
+      "pngPath": "/Users/lee/.t3/projects/paperpi/design/stitch/01-write-studio.png"
+    },
+    {
+      "slug": "02-read-studio",
+      "title": "PaperPi Read Studio",
+      "screenId": "56be1740d32f4e0abf97a41f0fa2317b",
+      "screenUrl": "https://stitch.google.com/projects/16975055892001505298?node-id=56be1740d32f4e0abf97a41f0fa2317b",
+      "htmlPath": "/Users/lee/.t3/projects/paperpi/design/stitch/02-read-studio.html",
+      "pngPath": "/Users/lee/.t3/projects/paperpi/design/stitch/02-read-studio.png"
+    },
+    {
+      "slug": "03-extensions-hub",
+      "title": "PaperPi Extensions and Compiler",
+      "screenId": "5be0dbd2891e4333a5995b91742287c5",
+      "screenUrl": "https://stitch.google.com/projects/16975055892001505298?node-id=5be0dbd2891e4333a5995b91742287c5",
+      "htmlPath": "/Users/lee/.t3/projects/paperpi/design/stitch/03-extensions-hub.html",
+      "pngPath": "/Users/lee/.t3/projects/paperpi/design/stitch/03-extensions-hub.png"
+    }
+  ]
+}

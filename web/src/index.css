@@ -1,0 +1,535 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+:root {
+  --bg-chrome: #F9F8F6;
+  --bg-editor: #FFFFFF;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #FAF9F7;
+  --bg-sidebar: #F3F1EC;
+  --bg-tray: #EFECE6;
+  --bg-hover: #E8E5DE;
+  --bg-input: #FFFFFF;
+  --border-hairline: #E7E5E0;
+  --border-popover: #D6D3CC;
+  --border-subtle: #F0EEE9;
+  --ink-primary: #1A1A1A;
+  --ink-secondary: #6B6862;
+  --ink-muted: #8A867E;
+  --accent: #2B4C7E;
+  --accent-hover: #223D66;
+  --accent-fg: #FFFFFF;
+  --accent-soft: #EEF3F9;
+  --accent-border: #D4DFEE;
+  --status-ok-bg: #ECFDF3;
+  --status-ok-fg: #166534;
+  --status-ok-border: #BBF7D0;
+  --status-warn-bg: #FEF6E7;
+  --status-warn-fg: #9A5B13;
+  --status-error-bg: #FDECEC;
+  --status-error-fg: #B42318;
+  --status-error-border: #F5C2C0;
+  --diff-add-bg: var(--status-ok-bg);
+  --diff-add-ink: var(--status-ok-fg);
+  --diff-del-bg: var(--status-error-bg);
+  --diff-del-ink: var(--status-error-fg);
+  --highlight-amber: rgba(245, 196, 81, 0.30);
+  --editor-gutter-bg: var(--bg-editor);
+  --editor-gutter-fg: #B4B0A8;
+  --editor-active-line: rgba(243, 241, 236, 0.45);
+  --editor-selection: rgba(43, 76, 126, 0.14);
+  --editor-cursor: var(--ink-primary);
+  --syntax-keyword: #2B4C7E;
+  --syntax-type: #6B4C9A;
+  --syntax-number: #9A5B13;
+  --syntax-comment: #8A867E;
+  --syntax-bracket: #8A867E;
+  --syntax-string: #166534;
+  --scrollbar-thumb: #DFDDD6;
+  --scrollbar-thumb-hover: #C9C6BE;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body, #root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-chrome);
+  color: var(--ink-primary);
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.font-mono-code {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "PingFang SC", "Microsoft YaHei", monospace;
+  font-variant-ligatures: none;
+}
+
+.font-serif-paper {
+  font-family: "Newsreader", Georgia, "Songti SC", "Noto Serif CJK SC", serif;
+}
+
+/* Subtle editorial scrollbars matching Stitch */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+/* CodeMirror theme tweaks driven by CSS variables */
+.cm-editor {
+  height: 100%;
+  background: var(--bg-editor);
+  font-family: "JetBrains Mono", ui-monospace, "PingFang SC", "Microsoft YaHei", monospace;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink-primary);
+}
+.cm-editor.cm-focused {
+  outline: none;
+}
+.cm-content {
+  caret-color: var(--editor-cursor);
+}
+.cm-cursor,
+.cm-dropCursor {
+  border-left-color: var(--editor-cursor) !important;
+}
+.cm-gutters {
+  background-color: var(--editor-gutter-bg) !important;
+  border-right: none !important;
+  color: var(--editor-gutter-fg) !important;
+  padding-right: 8px;
+}
+.cm-activeLine {
+  background-color: var(--editor-active-line) !important;
+}
+.cm-activeLineGutter {
+  background-color: transparent !important;
+  color: var(--ink-secondary) !important;
+}
+.cm-selectionBackground {
+  background-color: var(--editor-selection) !important;
+}
+@keyframes paperpiSyncFlash {
+  0% {
+    background-color: color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+.cm-sync-flash-line {
+  animation: paperpiSyncFlash 1.2s ease-out forwards;
+}
+
+/* Markdown prose inside Pi Agent panel */
+.pi-markdown p {
+  margin: 0.45em 0;
+}
+.pi-markdown p:first-child {
+  margin-top: 0;
+}
+.pi-markdown p:last-child {
+  margin-bottom: 0;
+}
+.pi-markdown code {
+  font-family: "JetBrains Mono", ui-monospace, "PingFang SC", "Microsoft YaHei", monospace;
+  font-size: 0.85em;
+  background: var(--bg-sidebar);
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+.pi-markdown pre {
+  background: var(--bg-chrome);
+  border: 1px solid var(--border-hairline);
+  border-radius: 6px;
+  padding: 8px 10px;
+  overflow-x: auto;
+  font-size: 12px;
+  margin: 6px 0;
+}
+.pi-markdown pre code {
+  background: transparent;
+  padding: 0;
+}
+.pi-markdown ul, .pi-markdown ol {
+  margin: 0.4em 0;
+  padding-left: 1.25em;
+}
+
+/* ============================================================================
+ * PaperPi Theme Bridge (activated only when a theme plugin sets data-paperpi-theme="active")
+ * Unlayered selectors override Tailwind v4 @layer utilities without !important,
+ * leaving disabled-plugin mode 100% untouched.
+ * ============================================================================ */
+
+/* Backgrounds */
+html[data-paperpi-theme="active"] .bg-\[\#F9F8F6\] {
+  background-color: var(--bg-chrome);
+}
+html[data-paperpi-theme="active"] .bg-white:not([data-pdf-page]):not([data-keep-white]) {
+  background-color: var(--bg-surface);
+}
+html[data-paperpi-theme="active"] .bg-white\/95 {
+  background-color: color-mix(in srgb, var(--bg-surface) 95%, transparent);
+}
+html[data-paperpi-theme="active"] .bg-white\/60 {
+  background-color: color-mix(in srgb, var(--bg-surface) 60%, transparent);
+}
+html[data-paperpi-theme="active"] .bg-\[\#FDFEFE\] {
+  background-color: var(--bg-surface);
+}
+html[data-paperpi-theme="active"] .bg-\[\#FDFCFB\] {
+  background-color: var(--bg-input);
+}
+html[data-paperpi-theme="active"] .bg-\[\#FAF9F7\] {
+  background-color: var(--bg-subtle);
+}
+html[data-paperpi-theme="active"] .bg-\[\#F3F1EC\] {
+  background-color: var(--bg-sidebar);
+}
+html[data-paperpi-theme="active"] .bg-\[\#EFECE6\] {
+  background-color: var(--bg-tray);
+}
+html[data-paperpi-theme="active"] .bg-\[\#EFECE6\]\/55 {
+  background-color: color-mix(in srgb, var(--bg-tray) 55%, transparent);
+}
+html[data-paperpi-theme="active"] .bg-\[\#EAE7E0\] {
+  background-color: var(--bg-hover);
+}
+html[data-paperpi-theme="active"] .bg-\[\#EAE7E0\]\/70 {
+  background-color: color-mix(in srgb, var(--bg-hover) 70%, transparent);
+}
+html[data-paperpi-theme="active"] .bg-\[\#E7E5E0\] {
+  background-color: var(--border-hairline);
+}
+html[data-paperpi-theme="active"] .bg-\[\#2B4C7E\] {
+  background-color: var(--accent);
+}
+html[data-paperpi-theme="active"] .bg-\[\#2B4C7E\]\/90 {
+  background-color: color-mix(in srgb, var(--accent) 90%, transparent);
+}
+html[data-paperpi-theme="active"] .bg-\[\#2B4C7E\]\/\[0\.05\] {
+  background-color: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+html[data-paperpi-theme="active"] .bg-\[\#2B4C7E\]\/\[0\.06\] {
+  background-color: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+html[data-paperpi-theme="active"] .bg-\[\#2B4C7E\]\/\[0\.08\] {
+  background-color: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+html[data-paperpi-theme="active"] .bg-\[\#EEF3F9\] {
+  background-color: var(--accent-soft);
+}
+html[data-paperpi-theme="active"] .bg-\[\#EEF3F9\]\/60 {
+  background-color: color-mix(in srgb, var(--accent-soft) 60%, transparent);
+}
+html[data-paperpi-theme="active"] .bg-\[\#EEF3F9\]\/70 {
+  background-color: color-mix(in srgb, var(--accent-soft) 70%, transparent);
+}
+html[data-paperpi-theme="active"] .bg-\[\#ECFDF3\] {
+  background-color: var(--status-ok-bg);
+}
+html[data-paperpi-theme="active"] .bg-\[\#166534\] {
+  background-color: var(--status-ok-fg);
+}
+html[data-paperpi-theme="active"] .bg-\[\#FEF6E7\] {
+  background-color: var(--status-warn-bg);
+}
+html[data-paperpi-theme="active"] .bg-\[\#FDECEC\] {
+  background-color: var(--status-error-bg);
+}
+html[data-paperpi-theme="active"] .bg-\[\#FDF9F8\] {
+  background-color: var(--status-error-bg);
+}
+html[data-paperpi-theme="active"] .bg-\[\#B42318\] {
+  background-color: var(--status-error-fg);
+}
+html[data-paperpi-theme="active"] .bg-\[\#8A867E\] {
+  background-color: var(--ink-muted);
+}
+
+/* Switch knob protection */
+html[data-paperpi-theme="active"] [role="switch"] > .bg-white,
+html[data-paperpi-theme="active"] [data-keep-white] {
+  background-color: #FFFFFF;
+}
+
+/* Borders & Dividers */
+html[data-paperpi-theme="active"] .border-\[\#E7E5E0\] {
+  border-color: var(--border-hairline);
+}
+html[data-paperpi-theme="active"] .border-\[\#E7E5E0\]\/80 {
+  border-color: color-mix(in srgb, var(--border-hairline) 80%, transparent);
+}
+html[data-paperpi-theme="active"] .border-\[\#F0EEE9\] {
+  border-color: var(--border-subtle);
+}
+html[data-paperpi-theme="active"] .border-\[\#DFDCD5\] {
+  border-color: var(--border-hairline);
+}
+html[data-paperpi-theme="active"] .border-\[\#D6D3CC\] {
+  border-color: var(--border-popover);
+}
+html[data-paperpi-theme="active"] .border-\[\#2B4C7E\] {
+  border-color: var(--accent);
+}
+html[data-paperpi-theme="active"] .border-\[\#2B4C7E\]\/70 {
+  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+}
+html[data-paperpi-theme="active"] .border-\[\#D4DFEE\] {
+  border-color: var(--accent-border);
+}
+html[data-paperpi-theme="active"] .border-\[\#BBF7D0\] {
+  border-color: var(--status-ok-border);
+}
+html[data-paperpi-theme="active"] .border-\[\#F5C2C0\] {
+  border-color: var(--status-error-border);
+}
+html[data-paperpi-theme="active"] .divide-\[\#E7E5E0\] > :not(:last-child) {
+  border-color: var(--border-hairline);
+}
+html[data-paperpi-theme="active"] .divide-\[\#F3F1EC\] > :not(:last-child) {
+  border-color: var(--border-subtle);
+}
+
+/* Text & Placeholders */
+html[data-paperpi-theme="active"] .text-\[\#1A1A1A\],
+html[data-paperpi-theme="active"] .text-\[\#4D4B46\] {
+  color: var(--ink-primary);
+}
+html[data-paperpi-theme="active"] .text-\[\#6B6862\] {
+  color: var(--ink-secondary);
+}
+html[data-paperpi-theme="active"] .text-\[\#8A867E\],
+html[data-paperpi-theme="active"] .text-\[\#9A968E\],
+html[data-paperpi-theme="active"] .text-\[\#B4B0A8\],
+html[data-paperpi-theme="active"] .text-\[\#C4C0B8\],
+html[data-paperpi-theme="active"] .text-\[\#D6D3CC\] {
+  color: var(--ink-muted);
+}
+html[data-paperpi-theme="active"] .placeholder\:text-\[\#9A968E\]::placeholder {
+  color: var(--ink-muted);
+}
+html[data-paperpi-theme="active"] .text-\[\#2B4C7E\] {
+  color: var(--accent);
+}
+html[data-paperpi-theme="active"] .text-\[\#166534\] {
+  color: var(--status-ok-fg);
+}
+html[data-paperpi-theme="active"] .text-\[\#9A5B13\] {
+  color: var(--status-warn-fg);
+}
+html[data-paperpi-theme="active"] .text-\[\#B42318\] {
+  color: var(--status-error-fg);
+}
+html[data-paperpi-theme="active"] .decoration-\[\#B42318\]\/70 {
+  text-decoration-color: color-mix(in srgb, var(--status-error-fg) 70%, transparent);
+}
+html[data-paperpi-theme="active"] .bg-\[\#2B4C7E\].text-white,
+html[data-paperpi-theme="active"] .bg-\[\#2B4C7E\]\/90.text-white {
+  color: var(--accent-fg);
+}
+
+/* Hover, Focus & Group States */
+html[data-paperpi-theme="active"] .hover\:bg-\[\#F3F1EC\]:hover {
+  background-color: var(--bg-sidebar);
+}
+html[data-paperpi-theme="active"] .hover\:bg-\[\#EAE7E0\]:hover,
+html[data-paperpi-theme="active"] .hover\:bg-\[\#E8E5DE\]:hover,
+html[data-paperpi-theme="active"] .hover\:bg-\[\#E7E5E0\]:hover,
+html[data-paperpi-theme="active"] .hover\:bg-\[\#E6E3DC\]:hover {
+  background-color: var(--bg-hover);
+}
+html[data-paperpi-theme="active"] .hover\:bg-\[\#EFECE6\]:hover {
+  background-color: var(--bg-tray);
+}
+html[data-paperpi-theme="active"] .hover\:bg-\[\#F9F8F6\]:hover {
+  background-color: var(--bg-chrome);
+}
+html[data-paperpi-theme="active"] .hover\:bg-\[\#FAF9F7\]:hover {
+  background-color: var(--bg-subtle);
+}
+html[data-paperpi-theme="active"] .hover\:bg-\[\#FDFEFE\]:hover {
+  background-color: var(--bg-surface);
+}
+html[data-paperpi-theme="active"] .hover\:bg-\[\#EEF3F9\]:hover,
+html[data-paperpi-theme="active"] .hover\:bg-\[\#DCE7F5\]:hover {
+  background-color: var(--accent-soft);
+}
+html[data-paperpi-theme="active"] .hover\:bg-\[\#FDECEC\]:hover {
+  background-color: var(--status-error-bg);
+}
+html[data-paperpi-theme="active"] .hover\:bg-\[\#2B4C7E\]:hover {
+  background-color: var(--accent);
+}
+html[data-paperpi-theme="active"] .hover\:bg-\[\#223D66\]:hover {
+  background-color: var(--accent-hover);
+}
+html[data-paperpi-theme="active"] .hover\:border-\[\#2B4C7E\]:hover {
+  border-color: var(--accent);
+}
+html[data-paperpi-theme="active"] .hover\:border-\[\#C4C0B8\]:hover {
+  border-color: var(--border-popover);
+}
+html[data-paperpi-theme="active"] .hover\:text-\[\#1A1A1A\]:hover {
+  color: var(--ink-primary);
+}
+html[data-paperpi-theme="active"] .hover\:text-\[\#2B4C7E\]:hover {
+  color: var(--accent);
+}
+html[data-paperpi-theme="active"] .hover\:text-\[\#B42318\]:hover {
+  color: var(--status-error-fg);
+}
+html[data-paperpi-theme="active"] .focus\:border-\[\#2B4C7E\]:focus,
+html[data-paperpi-theme="active"] .focus-within\:border-\[\#2B4C7E\]:focus-within {
+  border-color: var(--accent);
+}
+html[data-paperpi-theme="active"] .group:hover .group-hover\:bg-\[\#2B4C7E\]\/65 {
+  background-color: color-mix(in srgb, var(--accent) 65%, transparent);
+}
+html[data-paperpi-theme="active"] .group:hover .group-hover\:text-\[\#2B4C7E\] {
+  color: var(--accent);
+}
+
+/* Native inputs & selects in themed mode */
+html[data-paperpi-theme="active"] select,
+html[data-paperpi-theme="active"] option {
+  background-color: var(--bg-input);
+  color: var(--ink-primary);
+}
+html[data-paperpi-theme="active"] input,
+html[data-paperpi-theme="active"] textarea {
+  color: var(--ink-primary);
+}
+
+/* Dark / HC-Dark elevation & PDF presentation modes */
+html[data-paperpi-theme="active"][data-theme-type="dark"] .bg-black\/25,
+html[data-paperpi-theme="active"][data-theme-type="hc-dark"] .bg-black\/25 {
+  background-color: rgba(0, 0, 0, 0.58);
+}
+
+html[data-paperpi-theme="active"] [data-pdf-page] {
+  background-color: #FFFFFF;
+}
+html[data-paperpi-theme="active"][data-pdf-mode="dim"] [data-pdf-page] canvas {
+  filter: brightness(0.86) contrast(0.96);
+}
+html[data-paperpi-theme="active"][data-pdf-mode="invert"] [data-pdf-page] {
+  background-color: #161618;
+}
+html[data-paperpi-theme="active"][data-pdf-mode="invert"] [data-pdf-page] canvas {
+  filter: invert(0.9) hue-rotate(180deg);
+}
+
+/* PDF.js v5 TextLayer (scoped to .paperpi-text-layer in Read Mode) */
+.paperpi-text-layer {
+  position: absolute;
+  text-align: initial;
+  inset: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  -webkit-text-size-adjust: none;
+  -moz-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: transparent;
+  z-index: 4;
+  user-select: text;
+  -webkit-user-select: text;
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+
+.paperpi-text-layer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+
+.paperpi-text-layer > :not(.markedContent),
+.paperpi-text-layer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.paperpi-text-layer .markedContent {
+  display: contents;
+}
+
+.paperpi-text-layer span[role="img"] {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+
+.paperpi-text-layer ::-moz-selection {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+.paperpi-text-layer ::selection {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+.paperpi-text-layer br::-moz-selection,
+.paperpi-text-layer br::selection {
+  background: transparent;
+}
+
+.paperpi-text-layer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  user-select: none;
+}
+
+.paperpi-text-layer.selecting .endOfContent {
+  top: 0;
+}
+
+@keyframes paperpiAnnFlash {
+  0% {
+    box-shadow: 0 0 0 0 rgba(43, 76, 126, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(43, 76, 126, 0.28);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(43, 76, 126, 0);
+  }
+}
+
+.paperpi-ann-flash {
+  animation: paperpiAnnFlash 1.25s ease-out;
+}

@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.DS_Store
+*.log
+sample-paper/.paperpi/build/
+sample-paper/.paperpi/config.json
+sample-paper/.paperpi/sessions/
+sample-paper/.paperpi/annotations.json
+sample-paper/library/*.pdf
+.paperpi/

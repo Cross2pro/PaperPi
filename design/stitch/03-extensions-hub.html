@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>PaperPi — Settings &amp; Extensions</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Public+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#2B4C7E",
+            "background-light": "#f6f7f8",
+            "background-dark": "#14181e",
+          },
+          fontFamily: {
+            "display": ["Public Sans"]
+          },
+          borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px"},
+        },
+      },
+    }
+  </script>
+<style>
+    :root {
+      --bg-chrome: #F9F8F6;
+      --bg-card: #FFFFFF;
+      --bg-sidebar: #F3F1EC;
+      --border-hairline: #E7E5E0;
+      --ink-primary: #1A1A1A;
+      --ink-secondary: #6B6862;
+      --accent-primary: #2B4C7E;
+    }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg-chrome);
+      color: var(--ink-primary);
+      -webkit-font-smoothing: antialiased;
+    }
+    .font-mono-code {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 18px;
+      line-height: 1;
+      user-select: none;
+    }
+    .hairline-card {
+      background-color: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: 8px;
+    }
+    .hairline-border {
+      border-color: var(--border-hairline);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+<!-- TopNavBar -->
+<header class="sticky top-0 z-30 flex justify-between items-center w-full h-10 px-4 bg-[#F9F8F6] border-b border-[#E7E5E0]">
+<!-- Left: Brand + Workspace -->
+<div class="flex items-center gap-2 min-w-0">
+<span class="font-display text-sm font-semibold text-[#1A1A1A] tracking-tight flex items-center gap-1.5">
+<span class="text-primary font-semibold">π</span>
+<span>PaperPi</span>
+</span>
+<span class="text-[#6B6862] text-xs">·</span>
+<span class="font-mono-code text-xs text-[#6B6862] truncate">icml2026-sparse-routing</span>
+</div>
+<!-- Center: Mode Tabs -->
+<nav aria-label="Primary modes" class="hidden md:flex items-center gap-6 h-full">
+<a class="text-sm text-[#6B6862] font-normal hover:text-[#1A1A1A] transition-colors duration-150 h-full flex items-center" href="#write">Write</a>
+<a class="text-sm text-[#6B6862] font-normal hover:text-[#1A1A1A] transition-colors duration-150 h-full flex items-center" href="#read">Read</a>
+<a class="text-sm text-primary font-medium border-b-2 border-primary pb-1 h-full flex items-center transition-colors duration-150" href="#extensions">Extensions</a>
+</nav>
+<!-- Right: Trailing Icon Actions -->
+<div class="flex items-center gap-2">
+<button aria-label="Settings" class="p-1.5 rounded text-primary bg-[#F3F1EC] hover:text-[#1A1A1A] transition-colors duration-150 flex items-center justify-center" type="button">
+<span class="material-symbols-outlined" data-icon="settings">settings</span>
+</button>
+</div>
+</header>
+<!-- Main Centered Workspace -->
+<div class="w-full max-w-[1060px] mx-auto px-4 md:px-6 py-8 flex-1 flex flex-col md:flex-row gap-8">
+<!-- SideNavBar -->
+<aside aria-label="Settings navigation" class="flex flex-col w-full md:w-[200px] shrink-0 py-2 px-1 gap-1">
+<div class="px-2.5 pb-3 mb-1 border-b border-[#E7E5E0]">
+<h1 class="font-display text-sm font-semibold text-[#1A1A1A]">Settings</h1>
+<p class="text-xs text-[#6B6862] mt-0.5">Workspace &amp; Extensions</p>
+</div>
+<nav class="flex flex-col gap-0.5">
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded text-sm text-primary font-medium bg-[#F3F1EC] transition-colors duration-150" href="#skills">
+<span class="material-symbols-outlined text-primary" data-icon="psychology">psychology</span>
+<span>Skills</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded text-sm text-[#6B6862] font-normal hover:bg-[#F3F1EC] hover:text-[#1A1A1A] transition-colors duration-150" href="#pi-extensions">
+<span class="material-symbols-outlined" data-icon="extension">extension</span>
+<span>Pi Extensions</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded text-sm text-[#6B6862] font-normal hover:bg-[#F3F1EC] hover:text-[#1A1A1A] transition-colors duration-150" href="#latex-compiler">
+<span class="material-symbols-outlined" data-icon="terminal">terminal</span>
+<span>LaTeX Compiler</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded text-sm text-[#6B6862] font-normal hover:bg-[#F3F1EC] hover:text-[#1A1A1A] transition-colors duration-150" href="#models">
+<span class="material-symbols-outlined" data-icon="model_training">model_training</span>
+<span>Models</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded text-sm text-[#6B6862] font-normal hover:bg-[#F3F1EC] hover:text-[#1A1A1A] transition-colors duration-150" href="#workspace-git">
+<span class="material-symbols-outlined" data-icon="source">source</span>
+<span>Workspace &amp; Git</span>
+</a>
+</nav>
+</aside>
+<!-- Right Main Column -->
+<main class="flex-1 min-w-0 flex flex-col gap-6">
+<!-- Section 1: Academic Skills (.paperpi/skills/) -->
+<section class="hairline-card overflow-hidden" id="skills">
+<div class="px-5 py-4 border-b border-[#E7E5E0] flex flex-wrap items-center justify-between gap-3">
+<div>
+<h2 class="text-sm font-semibold text-[#1A1A1A]">
+              Academic Skills
+              <span class="font-mono-code text-xs font-normal text-[#6B6862] ml-1.5">(.paperpi/skills/)</span>
+</h2>
+<p class="text-xs text-[#6B6862] mt-0.5">Markdown-defined editorial &amp; review instructions loaded into context.</p>
+</div>
+<button class="px-3 py-1.5 text-xs font-medium text-[#1A1A1A] bg-[#F9F8F6] border border-[#E7E5E0] rounded hover:bg-[#F3F1EC] transition-colors duration-150" type="button">
+            + New Skill
+          </button>
+</div>
+<div class="divide-y divide-[#E7E5E0]">
+<!-- Row 1 -->
+<div class="px-5 py-3.5 flex items-center justify-between gap-4">
+<div class="flex items-center gap-3 min-w-0">
+<span class="text-sm font-medium text-[#1A1A1A] truncate">ICML / NeurIPS Polish</span>
+<span class="font-mono-code text-[11px] text-[#6B6862] bg-[#F9F8F6] border border-[#E7E5E0] px-2 py-0.5 rounded">icml-polish.md</span>
+</div>
+<button aria-checked="true" class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border border-transparent bg-primary transition-colors duration-150 focus:outline-none" onclick="toggleSwitch(this)" role="switch" type="button">
+<span class="pointer-events-none inline-block h-4 w-4 translate-x-4 transform rounded-full bg-white transition duration-150 mt-[1px] ml-[1px]"></span>
+</button>
+</div>
+<!-- Row 2 -->
+<div class="px-5 py-3.5 flex items-center justify-between gap-4">
+<div class="flex items-center gap-3 min-w-0">
+<span class="text-sm font-medium text-[#1A1A1A] truncate">Reviewer #2 Critique</span>
+<span class="font-mono-code text-[11px] text-[#6B6862] bg-[#F9F8F6] border border-[#E7E5E0] px-2 py-0.5 rounded">reviewer-2.md</span>
+</div>
+<button aria-checked="true" class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border border-transparent bg-primary transition-colors duration-150 focus:outline-none" onclick="toggleSwitch(this)" role="switch" type="button">
+<span class="pointer-events-none inline-block h-4 w-4 translate-x-4 transform rounded-full bg-white transition duration-150 mt-[1px] ml-[1px]"></span>
+</button>
+</div>
+<!-- Row 3 -->
+<div class="px-5 py-3.5 flex items-center justify-between gap-4">
+<div class="flex items-center gap-3 min-w-0">
+<span class="text-sm font-medium text-[#1A1A1A] truncate">De-AI-ify Prose</span>
+<span class="font-mono-code text-[11px] text-[#6B6862] bg-[#F9F8F6] border border-[#E7E5E0] px-2 py-0.5 rounded">de-ai.md</span>
+</div>
+<button aria-checked="true" class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border border-transparent bg-primary transition-colors duration-150 focus:outline-none" onclick="toggleSwitch(this)" role="switch" type="button">
+<span class="pointer-events-none inline-block h-4 w-4 translate-x-4 transform rounded-full bg-white transition duration-150 mt-[1px] ml-[1px]"></span>
+</button>
+</div>
+<!-- Row 4 -->
+<div class="px-5 py-3.5 flex items-center justify-between gap-4">
+<div class="flex items-center gap-3 min-w-0">
+<span class="text-sm font-medium text-[#1A1A1A] truncate">Symbol &amp; Notation Audit</span>
+<span class="font-mono-code text-[11px] text-[#6B6862] bg-[#F9F8F6] border border-[#E7E5E0] px-2 py-0.5 rounded">notation-audit.md</span>
+</div>
+<button aria-checked="false" class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border border-[#E7E5E0] bg-[#F3F1EC] transition-colors duration-150 focus:outline-none" onclick="toggleSwitch(this)" role="switch" type="button">
+<span class="pointer-events-none inline-block h-4 w-4 translate-x-0 transform rounded-full bg-white border border-[#E7E5E0] transition duration-150 mt-[1px] ml-[1px]"></span>
+</button>
+</div>
+</div>
+</section>
+<!-- Section 2: Pi Extensions & Tools (.paperpi/extensions/) -->
+<section class="hairline-card overflow-hidden" id="pi-extensions">
+<div class="px-5 py-4 border-b border-[#E7E5E0] flex flex-wrap items-center justify-between gap-3">
+<div>
+<h2 class="text-sm font-semibold text-[#1A1A1A]">
+              Pi Extensions &amp; Tools
+              <span class="font-mono-code text-xs font-normal text-[#6B6862] ml-1.5">(.paperpi/extensions/)</span>
+</h2>
+<p class="text-xs text-[#6B6862] mt-0.5">TypeScript tool bridges registered with the local PaperPi agent runtime.</p>
+</div>
+<button class="px-3 py-1.5 text-xs font-medium text-[#1A1A1A] bg-[#F9F8F6] border border-[#E7E5E0] rounded hover:bg-[#F3F1EC] transition-colors duration-150" type="button">
+            + Install Pi Package
+          </button>
+</div>
+<div class="divide-y divide-[#E7E5E0]">
+<!-- Extension 1 -->
+<div class="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+<div class="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3 min-w-0">
+<span class="font-mono-code text-xs font-medium text-[#1A1A1A]">tectonic-compiler</span>
+<span class="font-mono-code text-xs text-[#6B6862] truncate">compile_latex, parse_latex_log</span>
+</div>
+<div class="flex items-center gap-1.5 shrink-0">
+<span class="h-1.5 w-1.5 rounded-full bg-[#166534]"></span>
+<span class="text-xs text-[#166534] font-medium">Active</span>
+</div>
+</div>
+<!-- Extension 2 -->
+<div class="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+<div class="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3 min-w-0">
+<span class="font-mono-code text-xs font-medium text-[#1A1A1A]">citation-guard</span>
+<span class="font-mono-code text-xs text-[#6B6862] truncate">verify_citations, fetch_arxiv_bib</span>
+</div>
+<div class="flex items-center gap-1.5 shrink-0">
+<span class="h-1.5 w-1.5 rounded-full bg-[#166534]"></span>
+<span class="text-xs text-[#166534] font-medium">Active</span>
+</div>
+</div>
+<!-- Extension 3 -->
+<div class="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+<div class="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3 min-w-0">
+<span class="font-mono-code text-xs font-medium text-[#1A1A1A]">synctex-bridge</span>
+<span class="font-mono-code text-xs text-[#6B6862] truncate">tex_to_pdf, pdf_to_tex</span>
+</div>
+<div class="flex items-center gap-1.5 shrink-0">
+<span class="h-1.5 w-1.5 rounded-full bg-[#166534]"></span>
+<span class="text-xs text-[#166534] font-medium">Active</span>
+</div>
+</div>
+<!-- Extension 4 -->
+<div class="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+<div class="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3 min-w-0">
+<span class="font-mono-code text-xs font-medium text-[#1A1A1A]">pdf-region-reader</span>
+<span class="font-mono-code text-xs text-[#6B6862] truncate">extract_pdf_text, crop_region_vision</span>
+</div>
+<div class="flex items-center gap-1.5 shrink-0">
+<span class="h-1.5 w-1.5 rounded-full bg-[#166534]"></span>
+<span class="text-xs text-[#166534] font-medium">Active</span>
+</div>
+</div>
+</div>
+</section>
+<!-- Section 3: Lightweight LaTeX Compiler -->
+<section class="hairline-card overflow-hidden" id="latex-compiler">
+<div class="px-5 py-4 border-b border-[#E7E5E0]">
+<h2 class="text-sm font-semibold text-[#1A1A1A]">Lightweight LaTeX Compiler</h2>
+<p class="text-xs text-[#6B6862] mt-0.5">Select the local TeX engine used for background builds and SyncTeX.</p>
+</div>
+<div class="p-5 flex flex-col gap-5">
+<!-- Side-by-side Radio Selector Cards -->
+<div aria-label="LaTeX Compiler" class="grid grid-cols-1 md:grid-cols-2 gap-4" role="radiogroup">
+<!-- Selected Card: Tectonic -->
+<button class="compiler-card text-left p-4 rounded-lg border-2 border-primary bg-[#FFFFFF] transition-colors duration-150 focus:outline-none" data-selected="true" onclick="selectCompiler(this)" type="button">
+<div class="flex items-start justify-between gap-2">
+<span class="text-sm font-semibold text-[#1A1A1A]">Tectonic (Lightweight · Recommended)</span>
+<span class="radio-dot mt-0.5 h-4 w-4 rounded-full border-4 border-primary bg-white shrink-0"></span>
+</div>
+<p class="font-mono-code text-xs text-[#6B6862] mt-2 leading-relaxed">
+                Detected: /opt/homebrew/bin/tectonic v0.17.0 · Auto-fetches packages · ~15 MB
+              </p>
+</button>
+<!-- Unselected Card: System latexmk -->
+<button class="compiler-card text-left p-4 rounded-lg border border-[#E7E5E0] bg-[#F9F8F6] hover:bg-[#FFFFFF] transition-colors duration-150 focus:outline-none" data-selected="false" onclick="selectCompiler(this)" type="button">
+<div class="flex items-start justify-between gap-2">
+<span class="text-sm font-medium text-[#1A1A1A]">System latexmk (TeX Live / MacTeX)</span>
+<span class="radio-dot mt-0.5 h-4 w-4 rounded-full border border-[#E7E5E0] bg-white shrink-0"></span>
+</div>
+<p class="font-mono-code text-xs text-[#6B6862] mt-2 leading-relaxed">
+                Not installed · Optional fallback for legacy templates
+              </p>
+</button>
+</div>
+<!-- Bottom Inline Toggles + Test Compile -->
+<div class="pt-4 border-t border-[#E7E5E0] flex flex-wrap items-center justify-between gap-4">
+<div class="flex flex-wrap items-center gap-6">
+<label class="flex items-center gap-2.5 cursor-pointer">
+<button aria-checked="true" class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border border-transparent bg-primary transition-colors duration-150 focus:outline-none" onclick="toggleSwitch(this)" role="switch" type="button">
+<span class="pointer-events-none inline-block h-4 w-4 translate-x-4 transform rounded-full bg-white transition duration-150 mt-[1px] ml-[1px]"></span>
+</button>
+<span class="text-xs font-medium text-[#1A1A1A]">Auto-compile on save</span>
+</label>
+<label class="flex items-center gap-2.5 cursor-pointer">
+<button aria-checked="true" class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border border-transparent bg-primary transition-colors duration-150 focus:outline-none" onclick="toggleSwitch(this)" role="switch" type="button">
+<span class="pointer-events-none inline-block h-4 w-4 translate-x-4 transform rounded-full bg-white transition duration-150 mt-[1px] ml-[1px]"></span>
+</button>
+<span class="text-xs font-medium text-[#1A1A1A]">SyncTeX bidirectional jump</span>
+</label>
+</div>
+<button class="px-3 py-1.5 text-xs font-medium text-[#1A1A1A] bg-[#F9F8F6] border border-[#E7E5E0] rounded hover:bg-[#F3F1EC] transition-colors duration-150" onclick="runTestCompile(this)" type="button">
+              Run Test Compile
+            </button>
+</div>
+</div>
+</section>
+</main>
+</div>
+<script>
+    function toggleSwitch(btn) {
+      const isChecked = btn.getAttribute('aria-checked') === 'true';
+      const nextState = !isChecked;
+      btn.setAttribute('aria-checked', String(nextState));
+      const knob = btn.querySelector('span');
+
+      if (nextState) {
+        btn.classList.remove('bg-[#F3F1EC]', 'border-[#E7E5E0]');
+        btn.classList.add('bg-primary', 'border-transparent');
+        knob.classList.remove('translate-x-0', 'border', 'border-[#E7E5E0]');
+        knob.classList.add('translate-x-4');
+      } else {
+        btn.classList.remove('bg-primary', 'border-transparent');
+        btn.classList.add('bg-[#F3F1EC]', 'border-[#E7E5E0]');
+        knob.classList.remove('translate-x-4');
+        knob.classList.add('translate-x-0', 'border', 'border-[#E7E5E0]');
+      }
+    }
+
+    function selectCompiler(selectedBtn) {
+      const cards = document.querySelectorAll('.compiler-card');
+      cards.forEach((card) => {
+        const dot = card.querySelector('.radio-dot');
+        if (card === selectedBtn) {
+          card.setAttribute('data-selected', 'true');
+          card.classList.remove('border', 'border-[#E7E5E0]', 'bg-[#F9F8F6]');
+          card.classList.add('border-2', 'border-primary', 'bg-[#FFFFFF]');
+          dot.classList.remove('border', 'border-[#E7E5E0]');
+          dot.classList.add('border-4', 'border-primary');
+        } else {
+          card.setAttribute('data-selected', 'false');
+          card.classList.remove('border-2', 'border-primary', 'bg-[#FFFFFF]');
+          card.classList.add('border', 'border-[#E7E5E0]', 'bg-[#F9F8F6]');
+          dot.classList.remove('border-4', 'border-primary');
+          dot.classList.add('border', 'border-[#E7E5E0]');
+        }
+      });
+    }
+
+    function runTestCompile(btn) {
+      const original = btn.textContent;
+      btn.textContent = 'Compiling…';
+      btn.disabled = true;
+      setTimeout(() => {
+        btn.textContent = '✓ Compiled (142ms)';
+        btn.classList.add('text-[#166534]');
+        setTimeout(() => {
+          btn.textContent = original;
+          btn.classList.remove('text-[#166534]');
+          btn.disabled = false;
+        }, 1800);
+      }, 450);
+    }
+  </script>
+</body></html>

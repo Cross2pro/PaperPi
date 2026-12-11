@@ -1,0 +1,957 @@
+<!doctype html>
+<html lang="en" data-i18n-title="PaperPi · Theme Studio">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PaperPi · Theme Studio</title>
+<script src="/api/surface-i18n.js"></script>
+<script src="/api/surface-theme.js"></script>
+<style>
+  :root {
+    --bg-chrome: #F9F8F6;
+    --bg-editor: #FFFFFF;
+    --bg-card: #FFFFFF;
+    --bg-rail: #F3F1EC;
+    --bg-tray: #EFECE6;
+    --bg-subtle: #FAF9F7;
+    --bg-hover: #E8E5DE;
+    --bg-input: #FFFFFF;
+    --border: #E7E5E0;
+    --border-strong: #D6D3CC;
+    --ink: #1A1A1A;
+    --muted: #6B6862;
+    --ink-muted: #8A867E;
+    --accent: #2B4C7E;
+    --accent-hover: #223D66;
+    --accent-fg: #FFFFFF;
+    --accent-soft: #EEF3F9;
+    --accent-border: #D4DFEE;
+    --ok-bg: #ECFDF3;
+    --ok-ink: #166534;
+    --warn-bg: #FEF6E7;
+    --warn-ink: #9A5B13;
+    --status-error-bg: #FDECEC;
+    --status-error-fg: #B42318;
+    --status-error-border: #F5C2C0;
+    --syntax-keyword: #2B4C7E;
+    --syntax-type: #6B4C9A;
+    --syntax-number: #9A5B13;
+    --syntax-comment: #8A867E;
+    --syntax-bracket: #8A867E;
+    --syntax-string: #166534;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; width: 100%;
+    background: var(--bg-chrome);
+    color: var(--ink);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .layout { display: flex; height: 100%; width: 100%; overflow: hidden; }
+
+  /* Left Theme List Sidebar */
+  .rail {
+    width: 270px; min-width: 220px; max-width: 340px; flex-shrink: 0;
+    background: var(--bg-rail); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .rail-top {
+    padding: 12px; border-bottom: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .search-input {
+    width: 100%; border: 1px solid var(--border-strong); border-radius: 6px;
+    padding: 6px 9px; font-size: 12.5px; background: var(--bg-input); color: var(--ink);
+    outline: none;
+  }
+  .search-input:focus { border-color: var(--accent); }
+  .filter-row { display: flex; flex-wrap: wrap; gap: 4px; }
+  .chip {
+    border: 1px solid var(--border); background: var(--bg-card); color: var(--muted);
+    border-radius: 999px; padding: 2px 8px; font-size: 11px; cursor: pointer;
+  }
+  .chip:hover { background: var(--bg-hover); color: var(--ink); }
+  .chip.active {
+    background: var(--accent-soft); color: var(--accent);
+    border-color: var(--accent-border); font-weight: 600;
+  }
+  .theme-list {
+    flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .theme-card {
+    border: 1px solid var(--border); background: var(--bg-card); border-radius: 8px;
+    padding: 8px 10px; cursor: pointer; text-align: left; width: 100%;
+    display: flex; flex-direction: column; gap: 6px; transition: border-color 0.12s, background 0.12s;
+    color: var(--ink);
+  }
+  .theme-card:hover { border-color: var(--accent); background: var(--bg-subtle); }
+  .theme-card.active {
+    border-color: var(--accent); background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+  .theme-card-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  }
+  .theme-name { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge {
+    font-size: 10px; padding: 1px 6px; border-radius: 4px;
+    background: var(--bg-rail); border: 1px solid var(--border); color: var(--muted);
+    flex-shrink: 0;
+  }
+  .badge.accent { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); font-weight: 600; }
+  .swatch-strip {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .swatches {
+    display: inline-flex; border-radius: 4px; overflow: hidden; border: 1px solid var(--border);
+  }
+  .swatches span { width: 14px; height: 12px; display: block; }
+  .rail-footer {
+    padding: 10px 12px; border-top: 1px solid var(--border);
+    display: flex; gap: 6px;
+  }
+
+  /* Main Area */
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .topbar {
+    background: var(--bg-card); border-bottom: 1px solid var(--border);
+    padding: 10px 16px; display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; flex-wrap: wrap; flex-shrink: 0;
+  }
+  .top-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+  .top-title { font-size: 14px; font-weight: 600; }
+  .top-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+  .btn {
+    border: 1px solid var(--border-strong); background: var(--bg-card); color: var(--ink);
+    border-radius: 6px; padding: 5px 10px; font-size: 12px; font-weight: 500;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+  }
+  .btn:hover { background: var(--bg-hover); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+  .btn.primary:hover { background: var(--accent-hover); }
+  .btn.danger { color: var(--status-error-fg); }
+  .btn.tiny { padding: 2px 7px; font-size: 11px; }
+  select.ctrl {
+    border: 1px solid var(--border-strong); border-radius: 6px; padding: 4px 8px;
+    font-size: 12px; background: var(--bg-input); color: var(--ink); outline: none;
+  }
+
+  .subbar {
+    background: var(--bg-subtle); border-bottom: 1px solid var(--border);
+    padding: 8px 16px; display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap; font-size: 12px; flex-shrink: 0;
+  }
+  .subbar-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .toggle-label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 500; }
+
+  .content { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+
+  /* Mini IDE Preview */
+  .preview-card {
+    border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+    background: var(--bg-chrome);
+  }
+  .preview-head {
+    padding: 7px 12px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--muted);
+  }
+  .mini-ide {
+    display: grid; grid-template-columns: 155px 1fr; min-height: 150px;
+  }
+  .mini-side {
+    background: var(--bg-rail); border-right: 1px solid var(--border);
+    padding: 8px; display: flex; flex-direction: column; gap: 4px; font-size: 11.5px;
+  }
+  .mini-file { padding: 4px 7px; border-radius: 5px; color: var(--muted); }
+  .mini-file.active {
+    background: var(--bg-card); border: 1px solid var(--border);
+    color: var(--accent); font-weight: 600;
+  }
+  .mini-editor {
+    background: var(--bg-editor); padding: 10px 14px; display: flex; flex-direction: column; gap: 8px;
+    justify-content: space-between;
+  }
+  .mini-code {
+    font-size: 12px; line-height: 1.55; white-space: pre; overflow-x: auto; margin: 0;
+  }
+  .mini-footer {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    padding-top: 6px; border-top: 1px solid var(--border);
+  }
+  .pill-ok { font-size: 10.5px; padding: 2px 7px; border-radius: 4px; background: var(--ok-bg); color: var(--ok-ink); }
+  .pill-warn { font-size: 10.5px; padding: 2px 7px; border-radius: 4px; background: var(--warn-bg); color: var(--warn-ink); }
+  .pill-err { font-size: 10.5px; padding: 2px 7px; border-radius: 4px; background: var(--status-error-bg); color: var(--status-error-fg); }
+
+  /* Tabs */
+  .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--border); }
+  .tab-btn {
+    border: 0; background: transparent; padding: 8px 12px; font-size: 12.5px;
+    font-weight: 500; color: var(--muted); cursor: pointer;
+    border-bottom: 2px solid transparent; margin-bottom: -1px;
+  }
+  .tab-btn:hover { color: var(--ink); }
+  .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+
+  /* Token Grid */
+  .group-card {
+    border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); overflow: hidden;
+  }
+  .group-head {
+    padding: 8px 12px; background: var(--bg-subtle); border-bottom: 1px solid var(--border);
+    font-size: 11.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em;
+  }
+  .token-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 1px;
+    background: var(--border);
+  }
+  .token-cell {
+    background: var(--bg-card); padding: 9px 12px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .token-meta { min-width: 0; flex: 1; }
+  .token-label { font-size: 12px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  .token-key { font-size: 10.5px; color: var(--ink-muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .token-controls { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  input[type="color"].picker {
+    width: 28px; height: 26px; padding: 0; border: 1px solid var(--border-strong);
+    border-radius: 5px; background: transparent; cursor: pointer;
+  }
+  input.hex-in {
+    width: 96px; border: 1px solid var(--border-strong); border-radius: 5px;
+    padding: 4px 6px; font-size: 11.5px; background: var(--bg-input); color: var(--ink); outline: none;
+  }
+  input.hex-in:focus { border-color: var(--accent); }
+
+  /* JSON Tab */
+  .json-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 920px) { .json-grid { grid-template-columns: 1fr; } }
+  .json-box {
+    border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card);
+    padding: 12px; display: flex; flex-direction: column; gap: 8px;
+  }
+  textarea.json-area {
+    width: 100%; min-height: 220px; border: 1px solid var(--border-strong); border-radius: 6px;
+    padding: 10px; font-size: 11.5px; line-height: 1.5; background: var(--bg-subtle); color: var(--ink);
+    resize: vertical; outline: none;
+  }
+  textarea.json-area:focus { border-color: var(--accent); }
+  .toast {
+    padding: 7px 12px; border-radius: 6px; font-size: 12px;
+    background: var(--accent-soft); border: 1px solid var(--accent-border); color: var(--accent);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .toast.error {
+    background: var(--status-error-bg); border-color: var(--status-error-border); color: var(--status-error-fg);
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <!-- Left Sidebar: Built-in & Custom Theme Catalog -->
+  <aside class="rail">
+    <div class="rail-top">
+      <input id="search-input" class="search-input" data-i18n-placeholder="Search themes…" placeholder="Search themes…" />
+      <div class="filter-row" id="filter-row">
+        <button type="button" class="chip active" data-filter="all" data-i18n="All">All</button>
+        <button type="button" class="chip" data-filter="light" data-i18n="Light">Light</button>
+        <button type="button" class="chip" data-filter="dark" data-i18n="Dark">Dark</button>
+        <button type="button" class="chip" data-filter="hc" data-i18n="High Contrast">High Contrast</button>
+        <button type="button" class="chip" data-filter="custom" data-i18n="Custom">Custom</button>
+      </div>
+    </div>
+
+    <div id="theme-list" class="theme-list"></div>
+
+    <div class="rail-footer">
+      <button type="button" id="duplicate-btn" class="btn" style="flex:1; justify-content:center;" data-i18n="Duplicate Current">Duplicate Current</button>
+    </div>
+  </aside>
+
+  <!-- Right Main Workbench -->
+  <main class="main">
+    <div class="topbar">
+      <div class="top-left">
+        <span id="active-title" class="top-title">Warm Archival Paper</span>
+        <span id="active-type-badge" class="badge">Light</span>
+        <span id="overrides-badge" class="badge accent" style="display:none;">0 overrides</span>
+      </div>
+      <div class="top-actions">
+        <button type="button" id="save-custom-btn" class="btn" data-i18n="Save as Custom Theme">Save as Custom Theme</button>
+        <button type="button" id="export-btn" class="btn" data-i18n="Export VS Code JSON">Export VS Code JSON</button>
+        <button type="button" id="reset-all-btn" class="btn danger" data-i18n="Reset Customizations">Reset Customizations</button>
+      </div>
+    </div>
+
+    <div class="subbar">
+      <div class="subbar-group">
+        <label class="toggle-label">
+          <input type="checkbox" id="auto-detect-chk" />
+          <span data-i18n="Auto OS Light/Dark">Auto OS Light/Dark</span>
+        </label>
+        <div id="preferred-pair" style="display:none; align-items:center; gap:6px; flex-wrap:wrap;">
+          <span style="color:var(--muted);" data-i18n="Preferred Light Theme">Preferred Light Theme</span>
+          <select id="pref-light-sel" class="ctrl"></select>
+          <span style="color:var(--muted);" data-i18n="Preferred Dark Theme">Preferred Dark Theme</span>
+          <select id="pref-dark-sel" class="ctrl"></select>
+        </div>
+      </div>
+
+      <div class="subbar-group">
+        <span style="color:var(--muted);" data-i18n="PDF Mode">PDF Mode</span>
+        <select id="pdf-mode-sel" class="ctrl">
+          <option value="auto" data-i18n="Warm Archival Paper (Default)">Warm Archival Paper (Default)</option>
+          <option value="paper" data-i18n="Paper">Paper</option>
+          <option value="dim" data-i18n="Dim">Dim</option>
+          <option value="invert" data-i18n="Invert">Invert</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="content">
+      <div id="toast-host"></div>
+
+      <!-- Live Mini IDE Preview -->
+      <section class="preview-card">
+        <div class="preview-head">
+          <span data-i18n="Live Mini IDE Preview">Live Mini IDE Preview</span>
+          <span class="mono" id="preview-id-label">paperpi-warm</span>
+        </div>
+        <div class="mini-ide">
+          <div class="mini-side">
+            <div class="mini-file active">main.tex</div>
+            <div class="mini-file">sections/01-intro.tex</div>
+            <div class="mini-file">references.bib</div>
+          </div>
+          <div class="mini-editor">
+            <pre class="mini-code mono"><span style="color:var(--syntax-comment); font-style:italic;">% PaperPi Live Theme Preview</span>
+<span style="color:var(--syntax-keyword); font-weight:600;">\section</span><span style="color:var(--syntax-bracket);">{</span>Sparse Attention Routing<span style="color:var(--syntax-bracket);">}</span>
+<span style="color:var(--syntax-type);">\begin{theorem}</span> Complexity is <span style="color:var(--syntax-number);">$O(N \log N)$</span>. <span style="color:var(--syntax-type);">\end{theorem}</span>
+<span style="color:var(--syntax-keyword); font-weight:600;">\cite</span><span style="color:var(--syntax-bracket);">{"</span><span style="color:var(--syntax-string);">vaswani2017attention</span><span style="color:var(--syntax-bracket);">"}</span></pre>
+            <div class="mini-footer">
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <span class="pill-ok">+ Added text</span>
+                <span class="pill-warn">· Unsaved</span>
+                <span class="pill-err">- Removed</span>
+              </div>
+              <button type="button" class="btn primary tiny" onclick="window.parent.postMessage({type:'paperpi:navigate', mode:'write'}, '*')">Write</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tabs -->
+      <div class="tabs">
+        <button type="button" class="tab-btn active" data-tab="workbench" data-i18n="Workbench UI Colors">Workbench UI Colors</button>
+        <button type="button" class="tab-btn" data-tab="syntax" data-i18n="LaTeX Syntax Colors">LaTeX Syntax Colors</button>
+        <button type="button" class="tab-btn" data-tab="json" data-i18n="VS Code JSON">VS Code JSON</button>
+      </div>
+
+      <div id="tab-workbench" style="display:flex; flex-direction:column; gap:12px;"></div>
+      <div id="tab-syntax" style="display:none; flex-direction:column; gap:12px;"></div>
+      <div id="tab-json" style="display:none;">
+        <div class="json-grid">
+          <div class="json-box">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+              <strong style="font-size:12.5px;" data-i18n="Export VS Code JSON">Export VS Code JSON</strong>
+              <div style="display:flex; gap:6px;">
+                <button type="button" id="copy-json-btn" class="btn tiny" data-i18n="Copy JSON">Copy JSON</button>
+                <button type="button" id="download-json-btn" class="btn tiny" data-i18n="Download .json">Download .json</button>
+              </div>
+            </div>
+            <textarea id="export-json-area" class="json-area mono" readonly></textarea>
+            <div style="font-size:11.5px; font-weight:600; color:var(--muted);" data-i18n="Current workbench.colorCustomizations">Current workbench.colorCustomizations</div>
+            <textarea id="custom-json-area" class="json-area mono" style="min-height:110px;" readonly></textarea>
+          </div>
+
+          <div class="json-box">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+              <strong style="font-size:12.5px;" data-i18n="Import VS Code Theme (.json / .jsonc)">Import VS Code Theme (.json / .jsonc)</strong>
+              <button type="button" id="upload-json-btn" class="btn tiny" data-i18n="Upload File…">Upload File…</button>
+              <input id="import-file-input" type="file" accept=".json,.jsonc,application/json" hidden />
+            </div>
+            <textarea id="import-json-area" class="json-area mono" style="min-height:290px;" data-i18n-placeholder="Paste VS Code *-color-theme.json here (comments & trailing commas supported)…" placeholder="Paste VS Code *-color-theme.json here (comments & trailing commas supported)…"></textarea>
+            <div style="display:flex; justify-content:flex-end;">
+              <button type="button" id="import-apply-btn" class="btn primary" data-i18n="Import & Apply Theme">Import &amp; Apply Theme</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+(function () {
+  const BASE = "/api/p/theme-studio";
+  const tx = (s) => (window.PaperPiI18n ? window.PaperPiI18n.tx(s) : s);
+
+  const uiState = {
+    data: null,
+    filter: "all",
+    query: "",
+    activeTab: "workbench",
+    commitTimer: null,
+    pendingPreview: null,
+  };
+
+  const GROUP_ORDER = ["surfaces", "borders", "text", "accent", "editor", "status"];
+  const GROUP_LABELS = {
+    surfaces: "Surfaces",
+    borders: "Borders",
+    text: "Text",
+    accent: "Accent",
+    editor: "Editor Chrome",
+    status: "Status & Diff",
+    syntax: "LaTeX Syntax",
+  };
+
+  function typeLabel(type) {
+    if (type === "dark") return tx("Dark");
+    if (type === "hc-dark") return tx("HC Dark");
+    if (type === "hc-light") return tx("HC Light");
+    return tx("Light");
+  }
+
+  function toHex6(color) {
+    if (!color || typeof color !== "string") return "#000000";
+    const s = color.trim();
+    if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toUpperCase();
+    if (/^#[0-9a-fA-F]{8}$/.test(s)) return s.slice(0, 7).toUpperCase();
+    if (/^#[0-9a-fA-F]{3}$/.test(s)) {
+      return ("#" + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]).toUpperCase();
+    }
+    const m = s.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+    if (m) {
+      return "#" + [m[1], m[2], m[3]].map((n) => Number(n).toString(16).padStart(2, "0")).join("").toUpperCase();
+    }
+    return "#2B4C7E";
+  }
+
+  function esc(str) {
+    return String(str || "").replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[c]));
+  }
+
+  function showToast(msg, isError) {
+    const host = document.getElementById("toast-host");
+    host.innerHTML = "";
+    if (!msg) return;
+    const div = document.createElement("div");
+    div.className = "toast" + (isError ? " error" : "");
+    div.textContent = tx(msg);
+    const close = document.createElement("button");
+    close.className = "btn tiny";
+    close.textContent = "×";
+    close.onclick = () => (host.innerHTML = "");
+    div.appendChild(close);
+    host.appendChild(div);
+  }
+
+  async function apiJson(url, init) {
+    const res = await fetch(url, init);
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || "Request failed");
+    return body;
+  }
+
+  function sendParentPreview(theme) {
+    window.PaperPiTheme?.applyTheme(theme);
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: "paperpi:theme-preview", theme }, window.location.origin);
+    }
+  }
+
+  function clearParentPreview() {
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: "paperpi:theme-preview-clear" }, window.location.origin);
+    }
+  }
+
+  function buildLocalPreviewTheme(tokenKey, kind, value) {
+    const active = uiState.pendingPreview || JSON.parse(JSON.stringify(uiState.data.activeTheme));
+    if (kind === "cssVar") {
+      active.cssVars[tokenKey] = value;
+      if (tokenKey === "--bg-editor") active.cssVars["--editor-gutter-bg"] = value;
+      if (tokenKey === "--status-ok-bg") active.cssVars["--diff-add-bg"] = value;
+      if (tokenKey === "--status-ok-fg") active.cssVars["--diff-add-ink"] = value;
+      if (tokenKey === "--status-error-bg") active.cssVars["--diff-del-bg"] = value;
+      if (tokenKey === "--status-error-fg") active.cssVars["--diff-del-ink"] = value;
+    } else {
+      active.syntax[tokenKey] = value;
+    }
+    uiState.pendingPreview = active;
+    return active;
+  }
+
+  function schedulePersistToken(patch) {
+    if (uiState.commitTimer) clearTimeout(uiState.commitTimer);
+    uiState.commitTimer = setTimeout(async () => {
+      try {
+        const res = await apiJson(BASE + "/customize", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        });
+        uiState.data = res.state;
+        uiState.pendingPreview = null;
+        clearParentPreview();
+        renderAll();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }, 140);
+  }
+
+  function renderSidebar() {
+    const list = document.getElementById("theme-list");
+    list.innerHTML = "";
+    const { catalog, themes, activeTheme } = uiState.data;
+    const themeById = {};
+    for (const t of themes) themeById[t.id] = t;
+
+    const q = uiState.query.trim().toLowerCase();
+    const filtered = catalog.filter((entry) => {
+      if (uiState.filter === "light" && entry.type !== "light") return false;
+      if (uiState.filter === "dark" && entry.type !== "dark") return false;
+      if (uiState.filter === "hc" && entry.type !== "hc-dark" && entry.type !== "hc-light") return false;
+      if (uiState.filter === "custom" && !entry.custom) return false;
+      if (q) {
+        const hay = `${entry.name} ${entry.id} ${entry.description || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    for (const entry of filtered) {
+      const btn = document.createElement("div");
+      btn.className = "theme-card" + (entry.id === activeTheme.id ? " active" : "");
+      btn.setAttribute("role", "button");
+      btn.tabIndex = 0;
+
+      const full = themeById[entry.id];
+      const editorSwatch = full?.cssVars?.["--bg-editor"] || entry.preview[0];
+      const swatches = [entry.preview[0], entry.preview[1], editorSwatch, entry.preview[2], entry.preview[3]];
+
+      btn.innerHTML = `
+        <div class="theme-card-head">
+          <span class="theme-name">${esc(tx(entry.name))}</span>
+          <span class="badge ${entry.id === activeTheme.id ? "accent" : ""}">
+            ${entry.id === activeTheme.id ? esc(tx("Active")) : esc(typeLabel(entry.type))}
+          </span>
+        </div>
+        <div class="swatch-strip">
+          <span class="swatches">
+            ${swatches.map((hex) => `<span style="background:${esc(hex)}"></span>`).join("")}
+          </span>
+          <div style="display:flex; align-items:center; gap:4px;">
+            ${entry.custom ? `<button type="button" class="btn tiny danger" data-del="${esc(entry.id)}">${esc(tx("Delete"))}</button>` : ""}
+          </div>
+        </div>
+      `;
+
+      btn.onmouseenter = () => {
+        if (full) sendParentPreview(full);
+      };
+      btn.onclick = async (e) => {
+        const delBtn = e.target.closest("[data-del]");
+        if (delBtn) {
+          e.stopPropagation();
+          try {
+            const res = await apiJson(BASE + "/custom/" + encodeURIComponent(delBtn.dataset.del), {
+              method: "DELETE",
+            });
+            uiState.data = res.state;
+            clearParentPreview();
+            renderAll();
+          } catch (err) {
+            showToast(err.message, true);
+          }
+          return;
+        }
+        try {
+          const res = await apiJson(BASE + "/apply", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ themeId: entry.id }),
+          });
+          uiState.data = res.state;
+          uiState.pendingPreview = null;
+          clearParentPreview();
+          renderAll();
+        } catch (err) {
+          showToast(err.message, true);
+        }
+      };
+
+      list.appendChild(btn);
+    }
+
+    list.onmouseleave = () => {
+      if (!uiState.pendingPreview) clearParentPreview();
+    };
+  }
+
+  function renderTopAndSubbar() {
+    const { activeTheme, settings, catalog } = uiState.data;
+    document.getElementById("active-title").textContent = tx(activeTheme.name);
+    document.getElementById("active-type-badge").textContent = typeLabel(activeTheme.type);
+    document.getElementById("preview-id-label").textContent = activeTheme.id;
+
+    const overrideCount =
+      Object.keys(settings.colorCustomizations || {}).length +
+      Object.keys(settings.tokenColorCustomizations || {}).length;
+    const ovBadge = document.getElementById("overrides-badge");
+    if (overrideCount > 0) {
+      ovBadge.style.display = "inline-flex";
+      ovBadge.textContent = tx(`${overrideCount} overrides`);
+    } else {
+      ovBadge.style.display = "none";
+    }
+
+    const autoChk = document.getElementById("auto-detect-chk");
+    autoChk.checked = Boolean(settings.autoDetectColorScheme);
+    const pairDiv = document.getElementById("preferred-pair");
+    pairDiv.style.display = settings.autoDetectColorScheme ? "flex" : "none";
+
+    const lightSel = document.getElementById("pref-light-sel");
+    const darkSel = document.getElementById("pref-dark-sel");
+    lightSel.innerHTML = catalog
+      .filter((c) => c.type === "light" || c.type === "hc-light")
+      .map((c) => `<option value="${esc(c.id)}">${esc(tx(c.name))}</option>`)
+      .join("");
+    darkSel.innerHTML = catalog
+      .filter((c) => c.type === "dark" || c.type === "hc-dark")
+      .map((c) => `<option value="${esc(c.id)}">${esc(tx(c.name))}</option>`)
+      .join("");
+    lightSel.value = settings.preferredLightThemeId;
+    darkSel.value = settings.preferredDarkThemeId;
+
+    document.getElementById("pdf-mode-sel").value = settings.pdfMode || "auto";
+  }
+
+  function createTokenCell(def) {
+    const { activeTheme, baseActiveTheme, settings } = uiState.data;
+    const isCss = def.kind === "cssVar";
+    const currentVal = isCss
+      ? activeTheme.cssVars[def.key] || def.defaultValue
+      : activeTheme.syntax[def.key] || def.defaultValue;
+    const baseVal = isCss
+      ? baseActiveTheme.cssVars[def.key] || def.defaultValue
+      : baseActiveTheme.syntax[def.key] || def.defaultValue;
+    const isOverridden = isCss
+      ? Boolean(settings.colorCustomizations?.[def.key] || settings.colorCustomizations?.[def.vscodeKey])
+      : Boolean(settings.tokenColorCustomizations?.[def.key]);
+
+    const cell = document.createElement("div");
+    cell.className = "token-cell";
+    cell.innerHTML = `
+      <div class="token-meta">
+        <div class="token-label">
+          <span>${esc(tx(def.label))}</span>
+        </div>
+        <div class="token-key mono" title="${esc(tx(def.description))}">
+          ${esc(def.vscodeKey)} · ${esc(def.key)}
+        </div>
+      </div>
+      <div class="token-controls">
+        <input type="color" class="picker" value="${esc(toHex6(currentVal))}" />
+        <input type="text" class="hex-in mono" value="${esc(currentVal)}" />
+        ${isOverridden ? `<button type="button" class="btn tiny">${esc(tx("Reset"))}</button>` : ""}
+      </div>
+    `;
+
+    const colorIn = cell.querySelector('input[type="color"]');
+    const hexIn = cell.querySelector("input.hex-in");
+    const resetBtn = cell.querySelector("button");
+
+    const buildPatch = (val) =>
+      isCss
+        ? { colorCustomizations: { [def.key]: val, ...(val === null ? { [def.vscodeKey]: null } : {}) } }
+        : { tokenColorCustomizations: { [def.key]: val } };
+
+    colorIn.oninput = () => {
+      const nextHex = colorIn.value.toUpperCase();
+      hexIn.value = nextHex;
+      const preview = buildLocalPreviewTheme(def.key, def.kind, nextHex);
+      sendParentPreview(preview);
+    };
+    colorIn.onchange = () => {
+      const nextHex = colorIn.value.toUpperCase();
+      schedulePersistToken(buildPatch(nextHex));
+    };
+
+    hexIn.oninput = () => {
+      const v = hexIn.value.trim();
+      if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(v) || /^(?:rgb|rgba)\(/i.test(v)) {
+        colorIn.value = toHex6(v);
+        const preview = buildLocalPreviewTheme(def.key, def.kind, v);
+        sendParentPreview(preview);
+      }
+    };
+    hexIn.onchange = () => {
+      const v = hexIn.value.trim();
+      if (!v) return;
+      schedulePersistToken(buildPatch(v));
+    };
+
+    if (resetBtn) {
+      resetBtn.onclick = async () => {
+        try {
+          const preview = buildLocalPreviewTheme(def.key, def.kind, baseVal);
+          sendParentPreview(preview);
+          const res = await apiJson(BASE + "/customize", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(buildPatch(null)),
+          });
+          uiState.data = res.state;
+          uiState.pendingPreview = null;
+          clearParentPreview();
+          renderAll();
+        } catch (err) {
+          showToast(err.message, true);
+        }
+      };
+    }
+
+    return cell;
+  }
+
+  function renderTokenTabs() {
+    const wbHost = document.getElementById("tab-workbench");
+    const synHost = document.getElementById("tab-syntax");
+    wbHost.innerHTML = "";
+    synHost.innerHTML = "";
+
+    const defs = uiState.data.tokenDefinitions || [];
+    for (const grp of GROUP_ORDER) {
+      const items = defs.filter((d) => d.kind === "cssVar" && d.group === grp);
+      if (items.length === 0) continue;
+      const card = document.createElement("div");
+      card.className = "group-card";
+      const head = document.createElement("div");
+      head.className = "group-head";
+      head.textContent = tx(GROUP_LABELS[grp] || grp);
+      const grid = document.createElement("div");
+      grid.className = "token-grid";
+      for (const item of items) grid.appendChild(createTokenCell(item));
+      card.appendChild(head);
+      card.appendChild(grid);
+      wbHost.appendChild(card);
+    }
+
+    const synItems = defs.filter((d) => d.kind === "syntax");
+    const synCard = document.createElement("div");
+    synCard.className = "group-card";
+    const synHead = document.createElement("div");
+    synHead.className = "group-head";
+    synHead.textContent = tx(GROUP_LABELS.syntax);
+    const synGrid = document.createElement("div");
+    synGrid.className = "token-grid";
+    for (const item of synItems) synGrid.appendChild(createTokenCell(item));
+    synCard.appendChild(synHead);
+    synCard.appendChild(synGrid);
+    synHost.appendChild(synCard);
+  }
+
+  async function renderJsonTab() {
+    const { settings, activeTheme } = uiState.data;
+    document.getElementById("custom-json-area").value = JSON.stringify(
+      {
+        "workbench.colorTheme": activeTheme.name,
+        "window.autoDetectColorScheme": settings.autoDetectColorScheme,
+        "workbench.colorCustomizations": settings.colorCustomizations,
+        "editor.tokenColorCustomizations": settings.tokenColorCustomizations,
+      },
+      null,
+      2,
+    );
+    try {
+      const exported = await apiJson(BASE + "/export-vscode?themeId=" + encodeURIComponent(activeTheme.id));
+      document.getElementById("export-json-area").value = JSON.stringify(exported, null, 2);
+    } catch {
+      // ignore export error
+    }
+  }
+
+  function renderAll() {
+    if (!uiState.data) return;
+    renderTopAndSubbar();
+    renderSidebar();
+    renderTokenTabs();
+    void renderJsonTab();
+  }
+
+  async function loadInitial() {
+    uiState.data = await apiJson(BASE + "/state");
+    renderAll();
+  }
+
+  // Event wiring
+  document.getElementById("search-input").oninput = (e) => {
+    uiState.query = e.target.value;
+    renderSidebar();
+  };
+
+  document.getElementById("filter-row").onclick = (e) => {
+    const btn = e.target.closest("[data-filter]");
+    if (!btn) return;
+    uiState.filter = btn.dataset.filter;
+    document.querySelectorAll("#filter-row .chip").forEach((c) => {
+      c.classList.toggle("active", c.dataset.filter === uiState.filter);
+    });
+    renderSidebar();
+  };
+
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.onclick = () => {
+      uiState.activeTab = btn.dataset.tab;
+      document.querySelectorAll(".tab-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.tab === uiState.activeTab);
+      });
+      document.getElementById("tab-workbench").style.display = uiState.activeTab === "workbench" ? "flex" : "none";
+      document.getElementById("tab-syntax").style.display = uiState.activeTab === "syntax" ? "flex" : "none";
+      document.getElementById("tab-json").style.display = uiState.activeTab === "json" ? "block" : "none";
+    };
+  });
+
+  document.getElementById("auto-detect-chk").onchange = async (e) => {
+    const res = await apiJson(BASE + "/customize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ autoDetectColorScheme: e.target.checked }),
+    });
+    uiState.data = res.state;
+    renderAll();
+  };
+
+  document.getElementById("pref-light-sel").onchange = async (e) => {
+    const res = await apiJson(BASE + "/customize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ preferredLightThemeId: e.target.value }),
+    });
+    uiState.data = res.state;
+    renderAll();
+  };
+
+  document.getElementById("pref-dark-sel").onchange = async (e) => {
+    const res = await apiJson(BASE + "/customize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ preferredDarkThemeId: e.target.value }),
+    });
+    uiState.data = res.state;
+    renderAll();
+  };
+
+  document.getElementById("pdf-mode-sel").onchange = async (e) => {
+    const res = await apiJson(BASE + "/customize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pdfMode: e.target.value }),
+    });
+    uiState.data = res.state;
+    renderAll();
+  };
+
+  const handleSaveCustom = async () => {
+    if (!uiState.data) return;
+    const defName = `${uiState.data.activeTheme.name} Custom`;
+    const name = window.prompt(tx("New custom theme name:"), defName);
+    if (!name || !name.trim()) return;
+    try {
+      const res = await apiJson(BASE + "/custom", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: name.trim(), baseThemeId: uiState.data.activeTheme.id }),
+      });
+      uiState.data = res.state;
+      renderAll();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  };
+
+  document.getElementById("save-custom-btn").onclick = handleSaveCustom;
+  document.getElementById("duplicate-btn").onclick = handleSaveCustom;
+
+  document.getElementById("reset-all-btn").onclick = async () => {
+    const res = await apiJson(BASE + "/customize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reset: true }),
+    });
+    uiState.data = res.state;
+    uiState.pendingPreview = null;
+    clearParentPreview();
+    renderAll();
+  };
+
+  const triggerDownload = () => {
+    const txt = document.getElementById("export-json-area").value;
+    if (!txt) return;
+    const blob = new Blob([txt], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${uiState.data?.activeTheme?.id || "paperpi"}-color-theme.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  document.getElementById("export-btn").onclick = () => {
+    document.querySelector('.tab-btn[data-tab="json"]').click();
+  };
+  document.getElementById("download-json-btn").onclick = triggerDownload;
+
+  document.getElementById("copy-json-btn").onclick = async () => {
+    const txt = document.getElementById("export-json-area").value;
+    if (!txt) return;
+    await navigator.clipboard?.writeText(txt);
+    const btn = document.getElementById("copy-json-btn");
+    btn.textContent = tx("Copied");
+    setTimeout(() => (btn.textContent = tx("Copy JSON")), 1200);
+  };
+
+  document.getElementById("upload-json-btn").onclick = () => {
+    document.getElementById("import-file-input").click();
+  };
+  document.getElementById("import-file-input").onchange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    document.getElementById("import-json-area").value = await file.text();
+    e.target.value = "";
+  };
+
+  document.getElementById("import-apply-btn").onclick = async () => {
+    const raw = document.getElementById("import-json-area").value.trim();
+    if (!raw) return;
+    try {
+      const res = await apiJson(BASE + "/import-vscode", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ json: raw, apply: true }),
+      });
+      uiState.data = res.state;
+      uiState.pendingPreview = null;
+      clearParentPreview();
+      showToast("");
+      renderAll();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  };
+
+  window.PaperPiI18n?.onChange(() => renderAll());
+  window.PaperPiI18n?.ready();
+  window.PaperPiTheme?.ready();
+  void loadInitial();
+})();
+</script>
+</body>
+</html>

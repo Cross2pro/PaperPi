@@ -1,0 +1,13 @@
+\section{Introduction}
+\label{sec:intro}
+
+Large language models rely on dense self-attention mechanisms to aggregate contextual information across tokens. However, scaling context windows beyond 128k tokens remains bottlenecked by memory bandwidth and quadratic key-value cache access.
+
+Standard Transformers~\cite{vaswani2017attention,dao2023flashattention2} incur quadratic memory and compute overhead during long-sequence prefill and decoding. We introduce \textsc{SparseRoute}, a differentiable routing layer that provably reduces per-layer complexity to $O(n \log n)$ without sacrificing long-range recall.
+
+Formally, given queries $Q$ and routed key-value subsets $K_{\mathcal{S}}, V_{\mathcal{S}}$, sparse routed attention is computed as:
+\begin{equation}
+\label{eq:routed-attn}
+\mathcal{A}(Q, K, V) = \operatorname{softmax}\!\left(\frac{Q K_{\mathcal{S}}^{\top}}{\sqrt{d_k}}\right) V_{\mathcal{S}}.
+\end{equation}
+Unlike static block-sparse patterns, our router adapts to input structure at inference time while preserving exact gradient flow through straight-through top-$k$ selection.

@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PaperPi — Stitch UI 设计预览</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+    color: var(--foreground);
+  }
+  .root {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 100%;
+  }
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .tab-btn {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--muted-foreground);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+    text-align: left;
+    cursor: pointer;
+    font: inherit;
+    transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+  }
+  .tab-btn:hover {
+    border-color: var(--ring);
+    color: var(--foreground);
+  }
+  .tab-btn.active {
+    background: var(--primary);
+    color: var(--primary-foreground);
+    border-color: var(--primary);
+  }
+  .tab-kicker {
+    display: block;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 11px;
+    opacity: 0.8;
+    margin-bottom: 2px;
+  }
+  .tab-title {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+  .stage-box {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .stage-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .stage-name {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--foreground);
+    margin: 0;
+  }
+  .stage-meta {
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 11px;
+    color: var(--muted-foreground);
+  }
+  .stage-img-wrap {
+    border: 1px solid var(--border);
+    border-radius: calc(var(--radius) - 2px);
+    overflow: hidden;
+  }
+  .stage-img {
+    display: none;
+    width: 100%;
+    height: auto;
+    vertical-align: middle;
+  }
+  .stage-img.active {
+    display: block;
+  }
+  .stage-desc {
+    display: none;
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--muted-foreground);
+  }
+  .stage-desc.active {
+    display: block;
+  }
+  .thumbs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .thumb-btn {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: transparent;
+    border-radius: var(--radius);
+    padding: 6px;
+    cursor: pointer;
+    text-align: left;
+    color: var(--muted-foreground);
+    font: inherit;
+    transition: border-color 140ms ease, color 140ms ease;
+  }
+  .thumb-btn:hover {
+    border-color: var(--ring);
+    color: var(--foreground);
+  }
+  .thumb-btn.active {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 1px var(--primary);
+    color: var(--foreground);
+  }
+  .thumb-btn img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: calc(var(--radius) - 4px);
+    border: 1px solid var(--border);
+    margin-bottom: 6px;
+  }
+  .thumb-label {
+    display: block;
+    font-size: 11.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+</style>
+</head>
+<body>
+  <div class="root">
+    <div class="tabs" role="tablist" aria-label="PaperPi Views">
+      <button type="button" class="tab-btn active" data-idx="0" role="tab" aria-selected="true">
+        <span class="tab-kicker">01 · WRITE</span>
+        <span class="tab-title">写作 + 单段改写 + 实时编译</span>
+      </button>
+      <button type="button" class="tab-btn" data-idx="1" role="tab" aria-selected="false">
+        <span class="tab-kicker">02 · READ</span>
+        <span class="tab-title">论文阅读器 + 框选公式问 Pi</span>
+      </button>
+      <button type="button" class="tab-btn" data-idx="2" role="tab" aria-selected="false">
+        <span class="tab-kicker">03 · EXTEND</span>
+        <span class="tab-title">Skills / Pi 扩展 + Tectonic</span>
+      </button>
+    </div>
+
+    <div class="stage-box">
+      <div class="stage-header">
+        <h2 class="stage-name" id="stage-name">PaperPi Write Studio</h2>
+        <span class="stage-meta" id="stage-meta">2560 × 2048 · Warm Paper Light</span>
+      </div>
+
+      <div class="stage-img-wrap">
+        <img class="stage-img active" data-idx="0" src="/Users/lee/.t3/projects/paperpi/design/stitch/01-write-studio.png" alt="PaperPi Write Studio" />
+        <img class="stage-img" data-idx="1" src="/Users/lee/.t3/projects/paperpi/design/stitch/02-read-studio.png" alt="PaperPi Read Studio" />
+        <img class="stage-img" data-idx="2" src="/Users/lee/.t3/projects/paperpi/design/stitch/03-extensions-hub.png" alt="PaperPi Extensions and Compiler" />
+      </div>
+
+      <p class="stage-desc active" data-idx="0">
+        极简三栏写作区：左侧可折叠文件树与章节大纲；中间 CodeMirror 源码区支持选中段落按 ⌘K 唤起行内改写栏（红删绿增 Inline Diff + 自动校验 \cite 与公式不被破坏）；右侧为 Tectonic 实时编译的双栏论文预览与 SyncTeX 双向定位。
+      </p>
+      <p class="stage-desc" data-idx="1">
+        参考论文阅读器：左侧文献列表（支持 PDF / arXiv ID 导入）；中间 PDF 阅读器支持文本高亮与虚线框选公式/图表，悬浮微工具栏可一键 Ask Pi / Explain Math / Extract LaTeX；右侧为 Pi 树状分支会话与一键引用回填。
+      </p>
+      <p class="stage-desc" data-idx="2">
+        可扩展中心与轻量化编译配置：集中管理 .paperpi/skills/（Markdown 学术规范）、.paperpi/extensions/（Pi TypeScript 工具包热插拔），并默认启用本机已检测到的轻量编译器 Tectonic v0.17.0（无需安装重型 TeX Live）。
+      </p>
+
+      <div class="thumbs">
+        <button type="button" class="thumb-btn active" data-idx="0">
+          <img src="/Users/lee/.t3/projects/paperpi/design/stitch/01-write-studio.png" alt="Write Studio 缩略图" />
+          <span class="thumb-label">01 · Write Studio</span>
+        </button>
+        <button type="button" class="thumb-btn" data-idx="1">
+          <img src="/Users/lee/.t3/projects/paperpi/design/stitch/02-read-studio.png" alt="Read Studio 缩略图" />
+          <span class="thumb-label">02 · Read Studio</span>
+        </button>
+        <button type="button" class="thumb-btn" data-idx="2">
+          <img src="/Users/lee/.t3/projects/paperpi/design/stitch/03-extensions-hub.png" alt="Extensions Hub 缩略图" />
+          <span class="thumb-label">03 · Extensions &amp; Tectonic</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+<script>
+  (function () {
+    const names = [
+      "PaperPi Write Studio",
+      "PaperPi Read Studio",
+      "PaperPi Extensions & Compiler"
+    ];
+    const metas = [
+      "01-write-studio · ⌘K Inline Diff & SyncTeX",
+      "02-read-studio · Region Select & Pi Tree Branch",
+      "03-extensions-hub · .paperpi/ & Tectonic v0.17.0"
+    ];
+    const tabs = document.querySelectorAll(".tab-btn");
+    const imgs = document.querySelectorAll(".stage-img");
+    const descs = document.querySelectorAll(".stage-desc");
+    const thumbs = document.querySelectorAll(".thumb-btn");
+    const stageName = document.getElementById("stage-name");
+    const stageMeta = document.getElementById("stage-meta");
+
+    function activate(idx) {
+      tabs.forEach((el, i) => {
+        const on = i === idx;
+        el.classList.toggle("active", on);
+        el.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      imgs.forEach((el, i) => el.classList.toggle("active", i === idx));
+      descs.forEach((el, i) => el.classList.toggle("active", i === idx));
+      thumbs.forEach((el, i) => el.classList.toggle("active", i === idx));
+      stageName.textContent = names[idx];
+      stageMeta.textContent = metas[idx];
+    }
+
+    tabs.forEach((btn) => btn.addEventListener("click", () => activate(Number(btn.dataset.idx))));
+    thumbs.forEach((btn) => btn.addEventListener("click", () => activate(Number(btn.dataset.idx))));
+  })();
+</script>
+</body>
+</html>

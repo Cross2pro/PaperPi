@@ -1,0 +1,885 @@
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import path from "node:path";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import { definePaperPiSurface } from "../../sdk/index.ts";
+import { LITERATURE_HUB_ZH_CN } from "./i18n.ts";
+import {
+  cleanArxivId,
+  fetchArxivById,
+  searchAcademicPapers,
+  type SearchPaperResult,
+} from "./search.ts";
+import {
+  addAnnotationReply,
+  createPaperAnnotation,
+  deleteAnnotationReply,
+  deleteLibraryPaper,
+  deletePaperAnnotation,
+  ensureBibEntryInWorkspace,
+  listLibraryPapers,
+  listPaperAnnotations,
+  updateAnnotationReply,
+  updateLibraryPaper,
+  updatePaperAnnotation,
+  upsertLibraryPaper,
+  type AnnotationKind,
+  type PaperAnnotation,
+  type PaperAnnotationPatch,
+  type PaperStatus,
+} from "./store.ts";
+
+async function importPaperIntoWorkspace(
+  workspaceRoot: string,
+  input: {
+    title: string;
+    authors: string[];
+    year: string;
+    venue?: string;
+    abstract?: string;
+    citationCount?: number;
+    arxivId?: string;
+    doi?: string;
+    pdfUrl?: string;
+    bibtexKey: string;
+    bibtex: string;
+    downloadPdf?: boolean;
+  },
+) {
+  const bibAdded = await ensureBibEntryInWorkspace(
+    workspaceRoot,
+    input.bibtexKey,
+    input.bibtex,
+  );
+
+  let filename: string | undefined;
+  const shouldDownload = input.downloadPdf !== false && Boolean(input.pdfUrl);
+  if (shouldDownload && input.pdfUrl) {
+    try {
+      const pdfRes = await fetch(input.pdfUrl, {
+        signal: AbortSignal.timeout(20000),
+      });
+      if (pdfRes.ok) {
+        const bytes = new Uint8Array(await pdfRes.arrayBuffer());
+        // Verify %PDF- header before saving
+        if (
+          bytes.length > 5 &&
+          Buffer.from(bytes.subarray(0, 5)).toString("utf8") === "%PDF-"
+        ) {
+          const baseSlug = (input.arxivId || input.bibtexKey)
+            .replace(/[/\\]/g, "_")
+            .replace(/[^a-zA-Z0-9._-]+/g, "-");
+          filename = `${baseSlug}.pdf`;
+          const libDir = path.resolve(workspaceRoot, "library");
+          await fsp.mkdir(libDir, { recursive: true });
+          await fsp.writeFile(path.join(libDir, filename), bytes);
+        }
+      }
+    } catch {
+      // gracefully fall back to BibTeX-only entry if PDF download fails
+    }
+  }
+
+  const id = (input.arxivId || input.bibtexKey)
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-");
+
+  const paper = await upsertLibraryPaper(workspaceRoot, {
+    id,
+    title: input.title,
+    authors:
+      input.authors.slice(0, 3).join(", ") +
+      (input.authors.length > 3 ? " et al." : ""),
+    year: input.year,
+    venue: input.venue,
+    filename,
+    arxivId: input.arxivId,
+    doi: input.doi,
+    bibtexKey: input.bibtexKey,
+    citationCount: input.citationCount,
+    abstract: input.abstract,
+    status: filename ? "unread" : "cited",
+    addedAt: new Date().toISOString(),
+  });
+
+  return { paper, bibAdded, bibtexKey: input.bibtexKey };
+}
+
+// Level 0: Standard Pi Extension (works standalone in `pi` CLI)
+export default function (pi: ExtensionAPI) {
+  pi.registerTool({
+    name: "search_literature",
+    label: "Search Academic Literature",
+    description:
+      "Search academic papers across Semantic Scholar, arXiv, and Crossref by topic or keywords.",
+    parameters: Type.Object({
+      query: Type.String({ description: "Search query or paper title" }),
+      source: Type.Optional(
+        Type.Union([
+          Type.Literal("auto"),
+          Type.Literal("arxiv"),
+          Type.Literal("semantic-scholar"),
+          Type.Literal("crossref"),
+        ]),
+      ),
+      limit: Type.Optional(Type.Number()),
+    }),
+    async execute(_id, params) {
+      const out = await searchAcademicPapers(
+        params.query,
+        params.source || "auto",
+        params.limit || 8,
+      );
+      return {
+        content: [{ type: "text", text: JSON.stringify(out, null, 2) }],
+        details: out,
+      };
+    },
+  });
+
+  pi.registerTool({
+    name: "fetch_arxiv_bib",
+    label: "Fetch arXiv BibTeX",
+    description:
+      "Fetch paper metadata from arXiv by ID or URL and append its BibTeX entry to references.bib.",
+    parameters: Type.Object({
+      arxivId: Type.String({
+        description: "arXiv ID (e.g. 2307.08691) or arxiv.org URL",
+      }),
+    }),
+    async execute(_id, params, _signal, _onUpdate, ctx) {
+      const meta = await fetchArxivById(params.arxivId);
+      const addedToBib = await ensureBibEntryInWorkspace(
+        ctx.cwd,
+        meta.bibtexKey,
+        meta.bibtex,
+      );
+      const out = {
+        arxivId: meta.arxivId,
+        title: meta.title,
+        bibtexKey: meta.bibtexKey,
+        addedToBib,
+        bibtex: meta.bibtex,
+      };
+      return {
+        content: [{ type: "text", text: JSON.stringify(out, null, 2) }],
+        details: out,
+      };
+    },
+  });
+
+  pi.registerTool({
+    name: "manage_library_entry",
+    label: "Manage Reference Library Entry",
+    description:
+      "List local library papers or update a paper's status, tags, or reading notes.",
+    parameters: Type.Object({
+      action: Type.Union([Type.Literal("list"), Type.Literal("update")]),
+      paperId: Type.Optional(Type.String()),
+      status: Type.Optional(
+        Type.Union([
+          Type.Literal("unread"),
+          Type.Literal("reading"),
+          Type.Literal("cited"),
+          Type.Literal("baseline"),
+        ]),
+      ),
+      tags: Type.Optional(Type.Array(Type.String())),
+      note: Type.Optional(Type.String()),
+    }),
+    async execute(_id, params, _signal, _onUpdate, ctx) {
+      if (params.action === "list") {
+        const papers = await listLibraryPapers(ctx.cwd);
+        return {
+          content: [{ type: "text", text: JSON.stringify({ papers }, null, 2) }],
+          details: { papers },
+        };
+      }
+      if (!params.paperId) {
+        throw new Error("paperId is required when action is 'update'.");
+      }
+      const updated = await updateLibraryPaper(ctx.cwd, params.paperId, {
+        status: params.status,
+        tags: params.tags,
+        note: params.note,
+      });
+      return {
+        content: [{ type: "text", text: JSON.stringify({ paper: updated }, null, 2) }],
+        details: { paper: updated },
+      };
+    },
+  });
+
+  pi.registerTool({
+    name: "insert_into_draft",
+    label: "Insert Into LaTeX Draft",
+    description:
+      "Append or insert a LaTeX snippet or citation paragraph into a target .tex file in the manuscript.",
+    parameters: Type.Object({
+      file: Type.String({
+        description: "Target .tex file path (e.g. sections/02-related.tex)",
+      }),
+      snippet: Type.String({ description: "LaTeX text to insert" }),
+    }),
+    async execute(_id, params, _signal, _onUpdate, ctx) {
+      const abs = path.resolve(ctx.cwd, params.file.replace(/^\/+/, ""));
+      if (!abs.startsWith(path.resolve(ctx.cwd))) {
+        throw new Error("Access outside workspace denied");
+      }
+      let current = "";
+      if (fs.existsSync(abs)) {
+        current = await fsp.readFile(abs, "utf8");
+      }
+      const next = current.trimEnd()
+        ? `${current.trimEnd()}\n\n${params.snippet.trim()}\n`
+        : `${params.snippet.trim()}\n`;
+      await fsp.mkdir(path.dirname(abs), { recursive: true });
+      await fsp.writeFile(abs, next, "utf8");
+      const out = { ok: true, file: params.file, insertedChars: params.snippet.length };
+      return {
+        content: [{ type: "text", text: JSON.stringify(out, null, 2) }],
+        details: out,
+      };
+    },
+  });
+
+  pi.registerTool({
+    name: "manage_paper_annotations",
+    label: "Manage Paper Annotations & Comments",
+    description:
+      "List, create, update, reply to, or delete PDF paragraph/text/region annotations and comments for a paper.",
+    parameters: Type.Object({
+      action: Type.Union([
+        Type.Literal("list"),
+        Type.Literal("create"),
+        Type.Literal("update"),
+        Type.Literal("reply"),
+        Type.Literal("delete"),
+      ]),
+      paperId: Type.String({ description: "Library or manuscript paper ID" }),
+      annotationId: Type.Optional(Type.String()),
+      page: Type.Optional(Type.Number()),
+      kind: Type.Optional(
+        Type.Union([
+          Type.Literal("highlight"),
+          Type.Literal("region"),
+          Type.Literal("paragraph"),
+          Type.Literal("text"),
+          Type.Literal("pin"),
+        ]),
+      ),
+      note: Type.Optional(Type.String()),
+      text: Type.Optional(Type.String()),
+      color: Type.Optional(Type.String()),
+      tag: Type.Optional(Type.String()),
+      resolved: Type.Optional(Type.Boolean()),
+      replyBody: Type.Optional(Type.String()),
+      rects: Type.Optional(
+        Type.Array(
+          Type.Object({
+            x: Type.Number(),
+            y: Type.Number(),
+            width: Type.Number(),
+            height: Type.Number(),
+          }),
+        ),
+      ),
+    }),
+    async execute(_id, params, _signal, _onUpdate, ctx) {
+      if (params.action === "list") {
+        const annotations = await listPaperAnnotations(ctx.cwd, params.paperId);
+        return {
+          content: [{ type: "text", text: JSON.stringify({ annotations }, null, 2) }],
+          details: { annotations },
+        };
+      }
+      if (params.action === "create") {
+        const annotation = await createPaperAnnotation(ctx.cwd, params.paperId, {
+          page: params.page || 1,
+          kind: (params.kind || "pin") as AnnotationKind,
+          rects: params.rects || [],
+          text: params.text,
+          note: params.note,
+          color: params.color,
+          tag: params.tag,
+          resolved: params.resolved,
+        });
+        return {
+          content: [{ type: "text", text: JSON.stringify({ annotation }, null, 2) }],
+          details: { annotation },
+        };
+      }
+      if (!params.annotationId) {
+        throw new Error(
+          "annotationId is required for update, reply, and delete actions.",
+        );
+      }
+      if (params.action === "update") {
+        const annotation = await updatePaperAnnotation(
+          ctx.cwd,
+          params.paperId,
+          params.annotationId,
+          {
+            note: params.note,
+            text: params.text,
+            color: params.color,
+            tag: params.tag,
+            resolved: params.resolved,
+            rects: params.rects,
+          },
+        );
+        if (!annotation) throw new Error("Annotation not found.");
+        return {
+          content: [{ type: "text", text: JSON.stringify({ annotation }, null, 2) }],
+          details: { annotation },
+        };
+      }
+      if (params.action === "reply") {
+        const result = await addAnnotationReply(
+          ctx.cwd,
+          params.paperId,
+          params.annotationId,
+          params.replyBody || "",
+          "Pi",
+        );
+        if (!result) throw new Error("Annotation not found.");
+        return {
+          content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+          details: result,
+        };
+      }
+      const ok = await deletePaperAnnotation(
+        ctx.cwd,
+        params.paperId,
+        params.annotationId,
+      );
+      return {
+        content: [{ type: "text", text: JSON.stringify({ ok }, null, 2) }],
+        details: { ok },
+      };
+    },
+  });
+
+  pi.registerCommand("lit", {
+    description: "Search literature or list workspace library papers",
+    async handler(args, ctx) {
+      if (args.trim()) {
+        await searchAcademicPapers(args.trim(), "auto", 5);
+      } else {
+        await listLibraryPapers(ctx.cwd);
+      }
+    },
+  });
+}
+
+// Level 1A: Zero-deletion PaperPi incremental visual LEGO block & Reader bridge
+export const paperpi = definePaperPiSurface({
+  manifest: {
+    id: "literature-hub",
+    name: "Literature Hub",
+    version: "0.2.0",
+    description:
+      "Multi-source academic search (arXiv / Semantic Scholar / Crossref), structured library notes, BibTeX sync & PDF reader bridge.",
+    builtin: true,
+  },
+  block: {
+    id: "literature",
+    label: "Literature",
+    icon: "book-open",
+    description: "Search online papers, manage reading notes & tags, sync BibTeX",
+    defaultPinned: true,
+  },
+
+  setup(api, ctx) {
+    api.registerView({ dir: path.join(import.meta.dirname, "ui") });
+
+    // Open Reader extension points for downstream links (including our own actions via dogfooding)
+    api.defineSlot("reader.selection-actions", {
+      description: "Floating action buttons shown after selecting a PDF region in Read Studio.",
+    });
+    api.defineSlot("reader.annotation-actions", {
+      description: "Contextual actions attached to saved highlights/annotations in Read Studio.",
+    });
+    api.defineSlot("reader.side-panels", {
+      description: "Optional side panels mounted alongside Pi in Read Studio.",
+    });
+
+    const builtinReaderActions = [
+      {
+        priority: 10,
+        data: {
+          id: "ask-pi",
+          label: "Ask Pi",
+          primary: true,
+          kind: "ask-pi",
+          promptTemplate: "",
+        },
+      },
+      {
+        priority: 20,
+        data: {
+          id: "explain-math",
+          label: "Explain Math",
+          kind: "ask-pi",
+          promptTemplate:
+            "Explain the mathematical derivation, assumptions, and intuition of this selected equation or region.",
+        },
+      },
+      {
+        priority: 30,
+        data: {
+          id: "extract-latex",
+          label: "Extract LaTeX",
+          kind: "ask-pi",
+          promptTemplate:
+            "Convert the equations and text in this selected region into clean, ready-to-paste LaTeX code.",
+        },
+      },
+      {
+        priority: 40,
+        data: {
+          id: "cite-in-draft",
+          label: "Cite in Draft",
+          kind: "ask-pi",
+          promptTemplate:
+            "Add this paper's BibTeX entry to references.bib if missing and draft a concise citation sentence I can insert into my manuscript.",
+        },
+      },
+    ];
+    for (const item of builtinReaderActions) {
+      api.contribute("reader.selection-actions", {
+        id: item.data.id,
+        priority: item.priority,
+        data: item.data,
+      });
+    }
+
+    const createAnnotationWithHooks = async (
+      paperId: string,
+      draft: Omit<PaperAnnotation, "id" | "paperId" | "createdAt">,
+    ): Promise<PaperAnnotation> => {
+      if (!ctx.workspaceRoot) {
+        throw new Error("No workspace folder is open.");
+      }
+      const piped = await ctx.runPipe("reader:annotation:before-create", {
+        paperId,
+        draft,
+      });
+      const annotation = await createPaperAnnotation(
+        ctx.workspaceRoot,
+        paperId,
+        piped.draft,
+      );
+      await ctx.emitEvent("reader:annotation:created", { paperId, annotation });
+      ctx.pushClientEvent("reader:annotation:created", { paperId, annotation });
+      return annotation;
+    };
+
+    const deleteAnnotationWithHooks = async (
+      paperId: string,
+      annId: string,
+    ): Promise<boolean> => {
+      if (!ctx.workspaceRoot) return false;
+      const ok = await deletePaperAnnotation(ctx.workspaceRoot, paperId, annId);
+      if (ok) {
+        await ctx.emitEvent("reader:annotation:deleted", {
+          paperId,
+          annotationId: annId,
+        });
+        ctx.pushClientEvent("reader:annotation:deleted", {
+          paperId,
+          annotationId: annId,
+        });
+      }
+      return ok;
+    };
+
+    const updateAnnotationWithHooks = async (
+      paperId: string,
+      annId: string,
+      patch: PaperAnnotationPatch,
+    ): Promise<PaperAnnotation | null> => {
+      if (!ctx.workspaceRoot) {
+        throw new Error("No workspace folder is open.");
+      }
+      const piped = await ctx.runPipe("reader:annotation:before-update", {
+        paperId,
+        annId,
+        patch,
+      });
+      const updated = await updatePaperAnnotation(
+        ctx.workspaceRoot,
+        paperId,
+        annId,
+        piped.patch,
+      );
+      if (updated) {
+        await ctx.emitEvent("reader:annotation:updated", {
+          paperId,
+          annotation: updated,
+        });
+        ctx.pushClientEvent("reader:annotation:updated", {
+          paperId,
+          annotation: updated,
+        });
+      }
+      return updated;
+    };
+
+    const addReplyWithHooks = async (
+      paperId: string,
+      annId: string,
+      body: string,
+      author?: string,
+    ) => {
+      if (!ctx.workspaceRoot) {
+        throw new Error("No workspace folder is open.");
+      }
+      const res = await addAnnotationReply(
+        ctx.workspaceRoot,
+        paperId,
+        annId,
+        body,
+        author,
+      );
+      if (res) {
+        await ctx.emitEvent("reader:annotation:updated", {
+          paperId,
+          annotation: res.annotation,
+        });
+        ctx.pushClientEvent("reader:annotation:updated", {
+          paperId,
+          annotation: res.annotation,
+        });
+      }
+      return res;
+    };
+
+    const updateReplyWithHooks = async (
+      paperId: string,
+      annId: string,
+      replyId: string,
+      body: string,
+    ) => {
+      if (!ctx.workspaceRoot) {
+        throw new Error("No workspace folder is open.");
+      }
+      const updated = await updateAnnotationReply(
+        ctx.workspaceRoot,
+        paperId,
+        annId,
+        replyId,
+        body,
+      );
+      if (updated) {
+        await ctx.emitEvent("reader:annotation:updated", {
+          paperId,
+          annotation: updated,
+        });
+        ctx.pushClientEvent("reader:annotation:updated", {
+          paperId,
+          annotation: updated,
+        });
+      }
+      return updated;
+    };
+
+    const deleteReplyWithHooks = async (
+      paperId: string,
+      annId: string,
+      replyId: string,
+    ) => {
+      if (!ctx.workspaceRoot) return null;
+      const updated = await deleteAnnotationReply(
+        ctx.workspaceRoot,
+        paperId,
+        annId,
+        replyId,
+      );
+      if (updated) {
+        await ctx.emitEvent("reader:annotation:updated", {
+          paperId,
+          annotation: updated,
+        });
+        ctx.pushClientEvent("reader:annotation:updated", {
+          paperId,
+          annotation: updated,
+        });
+      }
+      return updated;
+    };
+
+    api.provideService("reader.library", {
+      listPapers: async () =>
+        ctx.workspaceRoot ? listLibraryPapers(ctx.workspaceRoot) : [],
+      getPaper: async (paperId: string) => {
+        if (!ctx.workspaceRoot) return null;
+        const papers = await listLibraryPapers(ctx.workspaceRoot);
+        return papers.find((p) => p.id === paperId) ?? null;
+      },
+      listAnnotations: async (paperId: string) =>
+        ctx.workspaceRoot ? listPaperAnnotations(ctx.workspaceRoot, paperId) : [],
+      createAnnotation: createAnnotationWithHooks,
+      updateAnnotation: updateAnnotationWithHooks,
+      deleteAnnotation: deleteAnnotationWithHooks,
+      addAnnotationReply: addReplyWithHooks,
+      deleteAnnotationReply: deleteReplyWithHooks,
+    });
+
+    api.registerUI({
+      i18n: {
+        "zh-CN": LITERATURE_HUB_ZH_CN,
+      },
+    });
+
+    api.registerRoute("GET", "/search", async (req) => {
+      const q = (req.query.q || "").trim();
+      if (!q) return { results: [], errors: [] };
+      const source = (req.query.source || "auto") as
+        | "auto"
+        | "arxiv"
+        | "semantic-scholar"
+        | "crossref";
+      const limit = Number(req.query.limit || 8);
+      return searchAcademicPapers(q, source, limit);
+    });
+
+    api.registerRoute("GET", "/papers", async () => ({
+      papers: ctx.workspaceRoot ? await listLibraryPapers(ctx.workspaceRoot) : [],
+    }));
+
+    api.registerRoute("POST", "/upload", async (req) => {
+      const formData = await req.rawRequest.formData();
+      const file = formData.get("file");
+      if (!(file instanceof File)) {
+        return { status: 400, body: { error: "Multipart field `file` is required." } };
+      }
+      const safeName =
+        path.basename(file.name).replace(/[^a-zA-Z0-9._-]+/g, "-") ||
+        `paper-${Date.now()}.pdf`;
+      const finalName = safeName.toLowerCase().endsWith(".pdf")
+        ? safeName
+        : `${safeName}.pdf`;
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      await ctx.writeBinary(`library/${finalName}`, bytes);
+
+      const id = finalName
+        .replace(/\.pdf$/i, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9._-]+/g, "-");
+      const titleField = formData.get("title");
+      const paper = await upsertLibraryPaper(ctx.workspaceRoot, {
+        id,
+        title:
+          typeof titleField === "string" && titleField.trim()
+            ? titleField.trim()
+            : finalName.replace(/\.pdf$/i, ""),
+        authors: "Uploaded PDF",
+        year: String(new Date().getFullYear()),
+        filename: finalName,
+        status: "unread",
+        addedAt: new Date().toISOString(),
+      });
+
+      return {
+        status: 201,
+        body: { paper, papers: await listLibraryPapers(ctx.workspaceRoot) },
+      };
+    });
+
+    api.registerRoute("POST", "/arxiv", async (req) => {
+      const body = (req.body || {}) as { arxivId?: string };
+      if (!body.arxivId?.trim()) {
+        return { status: 400, body: { error: "arxivId is required." } };
+      }
+      const meta = await fetchArxivById(cleanArxivId(body.arxivId));
+      const imported = await importPaperIntoWorkspace(ctx.workspaceRoot, {
+        ...meta,
+        downloadPdf: true,
+      });
+      return {
+        status: 201,
+        body: {
+          ...imported,
+          papers: await listLibraryPapers(ctx.workspaceRoot),
+        },
+      };
+    });
+
+    api.registerRoute("POST", "/import", async (req) => {
+      const body = (req.body || {}) as Partial<SearchPaperResult> & {
+        downloadPdf?: boolean;
+      };
+      if (!body.title || !body.bibtexKey || !body.bibtex) {
+        return {
+          status: 400,
+          body: { error: "title, bibtexKey, and bibtex are required." },
+        };
+      }
+      const imported = await importPaperIntoWorkspace(ctx.workspaceRoot, {
+        title: body.title,
+        authors: body.authors || ["Unknown"],
+        year: body.year || String(new Date().getFullYear()),
+        venue: body.venue,
+        abstract: body.abstract,
+        citationCount: body.citationCount,
+        arxivId: body.arxivId,
+        doi: body.doi,
+        pdfUrl: body.pdfUrl,
+        bibtexKey: body.bibtexKey,
+        bibtex: body.bibtex,
+        downloadPdf: body.downloadPdf,
+      });
+      return {
+        status: 201,
+        body: {
+          ...imported,
+          papers: await listLibraryPapers(ctx.workspaceRoot),
+        },
+      };
+    });
+
+    api.registerRoute("PATCH", "/papers/:id", async (req) => {
+      const body = (req.body || {}) as {
+        status?: PaperStatus;
+        tags?: string[];
+        note?: string;
+        title?: string;
+      };
+      const updated = await updateLibraryPaper(
+        ctx.workspaceRoot,
+        req.params.id,
+        body,
+      );
+      if (!updated) return { status: 404, body: { error: "Paper not found" } };
+      return {
+        paper: updated,
+        papers: await listLibraryPapers(ctx.workspaceRoot),
+      };
+    });
+
+    api.registerRoute("DELETE", "/papers/:id", async (req) => {
+      const ok = await deleteLibraryPaper(ctx.workspaceRoot, req.params.id);
+      if (!ok) return { status: 404, body: { error: "Paper not found" } };
+      return {
+        ok: true,
+        papers: await listLibraryPapers(ctx.workspaceRoot),
+      };
+    });
+
+    api.registerRoute("GET", "/papers/:id/pdf", async (req) => {
+      const papers = await listLibraryPapers(ctx.workspaceRoot);
+      const target = papers.find((p) => p.id === req.params.id);
+      if (!target || !target.relPath) {
+        return Response.json({ error: "PDF not found for this paper" }, { status: 404 });
+      }
+      const bytes = await ctx.readBinary(target.relPath);
+      return new Response(Buffer.from(bytes), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/pdf",
+          "Cache-Control": "no-store",
+        },
+      });
+    });
+
+    api.registerRoute("GET", "/papers/:id/annotations", async (req) => ({
+      annotations: await listPaperAnnotations(ctx.workspaceRoot, req.params.id),
+    }));
+
+    api.registerRoute("POST", "/papers/:id/annotations", async (req) => {
+      const body = (req.body || {}) as Omit<
+        PaperAnnotation,
+        "id" | "paperId" | "createdAt"
+      >;
+      const annotation = await createAnnotationWithHooks(req.params.id, body);
+      return { status: 201, body: { annotation } };
+    });
+
+    api.registerRoute("PATCH", "/papers/:id/annotations/:annId", async (req) => {
+      const body = (req.body || {}) as PaperAnnotationPatch;
+      const annotation = await updateAnnotationWithHooks(
+        req.params.id,
+        req.params.annId,
+        body,
+      );
+      if (!annotation) {
+        return { status: 404, body: { error: "Annotation not found" } };
+      }
+      return { annotation };
+    });
+
+    api.registerRoute(
+      "POST",
+      "/papers/:id/annotations/:annId/replies",
+      async (req) => {
+        const body = (req.body || {}) as { body?: string; author?: string };
+        if (!body.body?.trim()) {
+          return { status: 400, body: { error: "Reply body is required." } };
+        }
+        const res = await addReplyWithHooks(
+          req.params.id,
+          req.params.annId,
+          body.body,
+          body.author,
+        );
+        if (!res) {
+          return { status: 404, body: { error: "Annotation not found" } };
+        }
+        return { status: 201, body: res };
+      },
+    );
+
+    api.registerRoute(
+      "PATCH",
+      "/papers/:id/annotations/:annId/replies/:replyId",
+      async (req) => {
+        const body = (req.body || {}) as { body?: string };
+        if (!body.body?.trim()) {
+          return { status: 400, body: { error: "Reply body is required." } };
+        }
+        const annotation = await updateReplyWithHooks(
+          req.params.id,
+          req.params.annId,
+          req.params.replyId,
+          body.body,
+        );
+        if (!annotation) {
+          return {
+            status: 404,
+            body: { error: "Annotation or reply not found" },
+          };
+        }
+        return { annotation };
+      },
+    );
+
+    api.registerRoute(
+      "DELETE",
+      "/papers/:id/annotations/:annId/replies/:replyId",
+      async (req) => {
+        const annotation = await deleteReplyWithHooks(
+          req.params.id,
+          req.params.annId,
+          req.params.replyId,
+        );
+        if (!annotation) {
+          return {
+            status: 404,
+            body: { error: "Annotation or reply not found" },
+          };
+        }
+        return { ok: true, annotation };
+      },
+    );
+
+    api.registerRoute("DELETE", "/papers/:id/annotations/:annId", async (req) => {
+      const ok = await deleteAnnotationWithHooks(
+        req.params.id,
+        req.params.annId,
+      );
+      return { ok };
+    });
+  },
+});

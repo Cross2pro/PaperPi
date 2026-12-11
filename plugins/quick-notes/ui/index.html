@@ -1,0 +1,757 @@
+<!doctype html>
+<html lang="en" data-i18n-title="PaperPi · Quick Notes">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PaperPi · Quick Notes</title>
+<script src="/api/surface-i18n.js"></script>
+<script src="/api/surface-theme.js"></script>
+<style>
+  :root {
+    --bg-chrome: #F9F8F6;
+    --bg-card: #FFFFFF;
+    --bg-rail: #F3F1EC;
+    --bg-subtle: #FAF9F7;
+    --bg-hover: #E8E5DE;
+    --bg-input: #FDFCFB;
+    --border: #E7E5E0;
+    --border-strong: #D6D3CC;
+    --ink: #1A1A1A;
+    --muted: #6B6862;
+    --accent: #2B4C7E;
+    --accent-hover: #223D66;
+    --accent-fg: #FFFFFF;
+    --accent-soft: #EEF3F9;
+    --accent-border: #D4DFEE;
+    --ok-bg: #ECFDF3;
+    --ok-ink: #166534;
+    --warn-bg: #FEF6E7;
+    --warn-ink: #9A5B13;
+    --status-error-bg: #FDECEC;
+    --status-error-fg: #B42318;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; width: 100%;
+    background: var(--bg-chrome);
+    color: var(--ink);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .layout { display: flex; height: 100%; width: 100%; overflow: hidden; }
+  .rail {
+    width: 215px; min-width: 170px; flex-shrink: 0;
+    background: var(--bg-rail); border-right: 1px solid var(--border);
+    padding: 12px 10px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto;
+  }
+  body.embedded .rail { display: none; }
+  .rail-title {
+    font-size: 10.5px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.06em; color: var(--muted); padding: 0 6px 4px;
+  }
+  .nav-btn {
+    width: 100%; display: flex; align-items: center; justify-content: space-between;
+    border: 0; background: transparent; border-radius: 6px;
+    padding: 6px 8px; font-size: 12.5px; color: var(--muted); cursor: pointer; text-align: left;
+  }
+  .nav-btn:hover { background: var(--bg-hover); color: var(--ink); }
+  .nav-btn.active { background: var(--bg-card); color: var(--accent); font-weight: 600; border: 1px solid var(--border); }
+  .count-pill { font-size: 11px; color: var(--muted); font-family: "JetBrains Mono", monospace; }
+  .tag-wrap { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 4px; }
+  .tag-chip {
+    border: 1px solid var(--border); background: var(--bg-card); color: var(--muted);
+    border-radius: 999px; padding: 2px 8px; font-size: 11px; cursor: pointer;
+  }
+  .tag-chip.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); font-weight: 500; }
+
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .topbar {
+    padding: 10px 14px; border-bottom: 1px solid var(--border);
+    background: var(--bg-card); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  }
+  body.embedded .topbar { padding: 8px 10px; }
+  .topbar-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+  .topbar-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .status-badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 500;
+    border: 1px solid var(--border); background: var(--bg-subtle); color: var(--muted);
+  }
+  .status-badge.linked { background: var(--ok-bg); color: var(--ok-ink); border-color: transparent; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+  .search-input {
+    border: 1px solid var(--border); background: var(--bg-input); color: var(--ink);
+    border-radius: 6px; padding: 5px 9px; font-size: 12px; outline: none; min-width: 150px;
+  }
+  .search-input:focus { border-color: var(--accent); }
+
+  .content { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+  body.embedded .content { padding: 10px; gap: 10px; }
+
+  .composer {
+    background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .composer textarea {
+    width: 100%; min-height: 62px; resize: vertical; border: 1px solid var(--border);
+    background: var(--bg-input); color: var(--ink); border-radius: 6px;
+    padding: 8px 10px; font-size: 12.5px; line-height: 1.5; outline: none; font-family: inherit;
+  }
+  .composer textarea:focus { border-color: var(--accent); }
+  .composer-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .tags-input {
+    flex: 1; min-width: 140px; border: 1px solid var(--border); background: var(--bg-input);
+    color: var(--ink); border-radius: 6px; padding: 5px 8px; font-size: 11.5px; outline: none;
+  }
+  .tags-input:focus { border-color: var(--accent); }
+
+  .btn {
+    border: 1px solid var(--border-strong); background: var(--bg-card); color: var(--ink);
+    border-radius: 6px; padding: 5px 10px; font-size: 11.5px; font-weight: 500; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+  .btn:hover { background: var(--bg-subtle); }
+  .btn-primary {
+    border-color: var(--accent); background: var(--accent); color: var(--accent-fg);
+  }
+  .btn-primary:hover { background: var(--accent-hover); }
+  .btn-xs { padding: 3px 7px; font-size: 11px; }
+  .btn-danger:hover { color: var(--status-error-fg); background: var(--status-error-bg); }
+
+  .pill-tabs { display: inline-flex; gap: 4px; }
+  .pill-tab {
+    border: 1px solid var(--border); background: var(--bg-subtle); color: var(--muted);
+    border-radius: 999px; padding: 3px 9px; font-size: 11px; font-weight: 500; cursor: pointer;
+  }
+  .pill-tab.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+
+  .banner {
+    font-size: 11.5px; padding: 6px 10px; border-radius: 6px;
+    background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border);
+    display: none;
+  }
+  .banner.show { display: block; }
+
+  .cards { display: flex; flex-direction: column; gap: 10px; }
+  .card {
+    background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px;
+    padding: 11px 12px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .card-meta {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    font-size: 11px; color: var(--muted);
+  }
+  .source-link {
+    display: inline-flex; align-items: center; gap: 5px; max-width: 100%;
+    padding: 2px 7px; border-radius: 5px; background: var(--accent-soft); color: var(--accent);
+    font-size: 11px; font-weight: 500; border: 0; cursor: pointer; text-align: left;
+  }
+  .source-link.static { cursor: default; background: var(--bg-subtle); color: var(--muted); }
+  .source-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
+  .card-body { font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
+  .card-thumb {
+    max-width: 100%; max-height: 180px; border-radius: 6px; border: 1px solid var(--border);
+    align-self: flex-start; background: #fff;
+  }
+  .card-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+  .note-tag {
+    font-size: 10.5px; padding: 1px 7px; border-radius: 999px;
+    background: var(--bg-subtle); border: 1px solid var(--border); color: var(--muted);
+  }
+  .card-actions {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+    padding-top: 4px; border-top: 1px solid var(--border);
+  }
+  .action-group { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .empty {
+    text-align: center; padding: 32px 16px; color: var(--muted); font-size: 12.5px;
+    background: var(--bg-card); border: 1px dashed var(--border-strong); border-radius: 8px;
+  }
+  .edit-box {
+    width: 100%; min-height: 60px; border: 1px solid var(--accent); background: var(--bg-input);
+    color: var(--ink); border-radius: 6px; padding: 7px 9px; font-size: 12.5px; font-family: inherit;
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="rail">
+    <div>
+      <div class="rail-title" data-i18n="Filter">Filter</div>
+      <button class="nav-btn active" data-scope="all">
+        <span data-i18n="All Notes">All Notes</span>
+        <span class="count-pill" id="cnt-all">0</span>
+      </button>
+      <button class="nav-btn" data-scope="linked">
+        <span data-i18n="Paper-Linked">Paper-Linked</span>
+        <span class="count-pill" id="cnt-linked">0</span>
+      </button>
+      <button class="nav-btn" data-scope="standalone">
+        <span data-i18n="Standalone">Standalone</span>
+        <span class="count-pill" id="cnt-standalone">0</span>
+      </button>
+    </div>
+
+    <div>
+      <div class="rail-title" data-i18n="Tags">Tags</div>
+      <div class="tag-wrap" id="rail-tags">
+        <span class="count-pill" data-i18n="No tags yet">No tags yet</span>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="status-badge" id="reader-status">
+          <span class="dot"></span>
+          <span id="reader-status-text">Standalone Mode</span>
+        </span>
+        <div class="pill-tabs" id="embedded-scope-tabs" style="display:none">
+          <button type="button" class="pill-tab active" data-escope="paper" data-i18n="This Paper">This Paper</button>
+          <button type="button" class="pill-tab" data-escope="all" data-i18n="All Notes">All Notes</button>
+        </div>
+        <span class="count-pill" id="header-count">0 notes</span>
+      </div>
+      <div class="topbar-right">
+        <input
+          id="search-input"
+          class="search-input"
+          data-i18n-placeholder="Search notes…"
+          placeholder="Search notes…"
+        />
+        <div id="toolbar-slot" class="action-group"></div>
+      </div>
+    </header>
+
+    <div class="content">
+      <div id="toast-banner" class="banner"></div>
+
+      <form class="composer" id="composer-form">
+        <textarea
+          id="note-input"
+          data-i18n-placeholder="Jot down an insight, idea, or equation note… (supports #tags)"
+          placeholder="Jot down an insight, idea, or equation note… (supports #tags)"
+        ></textarea>
+        <div class="composer-row">
+          <input
+            id="tags-input"
+            class="tags-input"
+            data-i18n-placeholder="Tags (comma-separated, optional)"
+            placeholder="Tags (comma-separated, optional)"
+          />
+          <button type="submit" class="btn btn-primary" id="save-btn" data-i18n="Save Note">
+            Save Note
+          </button>
+        </div>
+      </form>
+
+      <div class="cards" id="notes-list"></div>
+    </div>
+  </main>
+</div>
+
+<script>
+(function () {
+  const params = new URLSearchParams(window.location.search);
+  const isEmbedded = params.get("embedded") === "reader";
+  if (isEmbedded) {
+    document.body.classList.add("embedded");
+    document.getElementById("embedded-scope-tabs").style.display = "inline-flex";
+  }
+
+  const tx = (s) => (window.PaperPiI18n ? window.PaperPiI18n.tx(s) : s);
+
+  const state = {
+    notes: [],
+    readerLinked: false,
+    currentPaper: null,
+    scope: isEmbedded ? "paper" : "all",
+    activeTag: null,
+    query: "",
+    editingId: null,
+    toolbarActions: [],
+    cardActions: [],
+  };
+
+  function showBanner(msg) {
+    const el = document.getElementById("toast-banner");
+    if (!msg) {
+      el.classList.remove("show");
+      el.textContent = "";
+      return;
+    }
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(showBanner._t);
+    showBanner._t = setTimeout(() => el.classList.remove("show"), 2600);
+  }
+
+  async function loadSlots() {
+    try {
+      const [cardRes, barRes] = await Promise.all([
+        fetch("/api/slots/notes.card-actions").then((r) => r.json()),
+        fetch("/api/slots/notes.toolbar-actions").then((r) => r.json()),
+      ]);
+      state.cardActions = Array.isArray(cardRes.contributions) ? cardRes.contributions : [];
+      state.toolbarActions = Array.isArray(barRes.contributions) ? barRes.contributions : [];
+    } catch {
+      state.cardActions = [];
+      state.toolbarActions = [];
+    }
+    renderToolbarSlot();
+  }
+
+  async function loadNotes() {
+    try {
+      const res = await fetch("/api/p/quick-notes/notes");
+      const data = await res.json();
+      state.notes = Array.isArray(data.notes) ? data.notes : [];
+      state.readerLinked = Boolean(data.readerLinked);
+    } catch {
+      state.notes = [];
+    }
+    renderAll();
+  }
+
+  function renderToolbarSlot() {
+    const container = document.getElementById("toolbar-slot");
+    container.innerHTML = "";
+    for (const item of state.toolbarActions) {
+      const data = item.data || {};
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn-xs";
+      btn.textContent = tx(data.label || item.id);
+      if (data.tooltip) btn.title = tx(data.tooltip);
+      btn.onclick = async () => {
+        if (!data.route) return;
+        const r = await fetch(data.route, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            notes: getFilteredNotes(),
+            paper: state.currentPaper,
+          }),
+        });
+        const out = await r.json().catch(() => ({}));
+        showBanner(out.message || tx(data.label || item.id));
+        await loadNotes();
+      };
+      container.appendChild(btn);
+    }
+  }
+
+  function getFilteredNotes() {
+    return state.notes.filter((n) => {
+      if (state.scope === "paper") {
+        if (state.currentPaper && n.source?.paperId !== state.currentPaper.id) return false;
+      } else if (state.scope === "linked") {
+        if (!n.source?.paperId) return false;
+      } else if (state.scope === "standalone") {
+        if (n.source?.paperId) return false;
+      }
+      if (state.activeTag) {
+        const hasTag = (n.tags || []).some(
+          (t) => t.toLowerCase() === state.activeTag.toLowerCase(),
+        );
+        if (!hasTag) return false;
+      }
+      if (state.query) {
+        const q = state.query.toLowerCase();
+        const hit =
+          (n.content || "").toLowerCase().includes(q) ||
+          (n.source?.paperTitle || "").toLowerCase().includes(q) ||
+          (n.tags || []).some((t) => t.toLowerCase().includes(q));
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }
+
+  function renderHeaderAndRail() {
+    const statusEl = document.getElementById("reader-status");
+    const statusText = document.getElementById("reader-status-text");
+    statusEl.className = "status-badge" + (state.readerLinked ? " linked" : "");
+    statusText.textContent = tx(state.readerLinked ? "Reader Linked" : "Standalone Mode");
+
+    const linkedCount = state.notes.filter((n) => Boolean(n.source?.paperId)).length;
+    document.getElementById("cnt-all").textContent = String(state.notes.length);
+    document.getElementById("cnt-linked").textContent = String(linkedCount);
+    document.getElementById("cnt-standalone").textContent = String(
+      state.notes.length - linkedCount,
+    );
+
+    const tagWrap = document.getElementById("rail-tags");
+    const tagCounts = new Map();
+    for (const n of state.notes) {
+      for (const t of n.tags || []) {
+        tagCounts.set(t, (tagCounts.get(t) || 0) + 1);
+      }
+    }
+    tagWrap.innerHTML = "";
+    if (tagCounts.size === 0) {
+      const span = document.createElement("span");
+      span.className = "count-pill";
+      span.textContent = tx("No tags yet");
+      tagWrap.appendChild(span);
+    } else {
+      for (const [tag, cnt] of [...tagCounts.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "tag-chip" + (state.activeTag === tag ? " active" : "");
+        chip.textContent = `#${tag} (${cnt})`;
+        chip.onclick = () => {
+          state.activeTag = state.activeTag === tag ? null : tag;
+          renderAll();
+        };
+        tagWrap.appendChild(chip);
+      }
+    }
+  }
+
+  function renderNotesList() {
+    const filtered = getFilteredNotes();
+    const countLabel = `${filtered.length} ${filtered.length === 1 ? "note" : "notes"}`;
+    document.getElementById("header-count").textContent = tx(countLabel);
+
+    const listEl = document.getElementById("notes-list");
+    listEl.innerHTML = "";
+
+    if (filtered.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = tx("No notes yet. Jot one above or capture from the PDF reader.");
+      listEl.appendChild(empty);
+      return;
+    }
+
+    for (const note of filtered) {
+      const card = document.createElement("div");
+      card.className = "card";
+
+      const meta = document.createElement("div");
+      meta.className = "card-meta";
+
+      if (note.source?.paperId || note.source?.paperTitle) {
+        const canJump =
+          isEmbedded
+            ? Boolean(note.source?.page)
+            : Boolean(state.readerLinked && note.source?.paperId);
+        const srcBtn = document.createElement("button");
+        srcBtn.type = "button";
+        srcBtn.className = "source-link" + (canJump ? "" : " static");
+        const titleSpan = document.createElement("span");
+        titleSpan.className = "source-title";
+        titleSpan.textContent = note.source.paperTitle || note.source.paperId || "";
+        srcBtn.appendChild(titleSpan);
+        if (note.source.page) {
+          const pg = document.createElement("span");
+          pg.className = "mono";
+          pg.textContent = tx(`p.${note.source.page}`);
+          srcBtn.appendChild(pg);
+        }
+        if (canJump) {
+          srcBtn.title = tx(isEmbedded ? "Jump to Page" : "Open in Read");
+          srcBtn.onclick = () => {
+            if (isEmbedded && note.source.page) {
+              window.parent.postMessage(
+                {
+                  type: "paperpi:jump-page",
+                  paperId: note.source.paperId,
+                  page: note.source.page,
+                },
+                window.location.origin,
+              );
+            } else if (note.source.paperId) {
+              window.parent.postMessage(
+                {
+                  type: "paperpi:navigate",
+                  mode: "read",
+                  paperId: note.source.paperId,
+                },
+                window.location.origin,
+              );
+            }
+          };
+        }
+        meta.appendChild(srcBtn);
+      } else {
+        const standaloneTag = document.createElement("span");
+        standaloneTag.className = "source-link static";
+        standaloneTag.textContent = tx("Standalone");
+        meta.appendChild(standaloneTag);
+      }
+
+      const timeEl = document.createElement("span");
+      timeEl.className = "mono";
+      timeEl.textContent = new Date(note.createdAt).toLocaleString();
+      meta.appendChild(timeEl);
+      card.appendChild(meta);
+
+      if (state.editingId === note.id) {
+        const editArea = document.createElement("textarea");
+        editArea.className = "edit-box";
+        editArea.value = note.content;
+        card.appendChild(editArea);
+
+        const editBtns = document.createElement("div");
+        editBtns.className = "action-group";
+        const saveEdit = document.createElement("button");
+        saveEdit.type = "button";
+        saveEdit.className = "btn btn-primary btn-xs";
+        saveEdit.textContent = tx("Save");
+        saveEdit.onclick = async () => {
+          const next = editArea.value.trim();
+          if (!next) return;
+          await fetch(`/api/p/quick-notes/notes/${encodeURIComponent(note.id)}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ content: next }),
+          });
+          state.editingId = null;
+          await loadNotes();
+        };
+        const cancelEdit = document.createElement("button");
+        cancelEdit.type = "button";
+        cancelEdit.className = "btn btn-xs";
+        cancelEdit.textContent = tx("Cancel");
+        cancelEdit.onclick = () => {
+          state.editingId = null;
+          renderNotesList();
+        };
+        editBtns.appendChild(saveEdit);
+        editBtns.appendChild(cancelEdit);
+        card.appendChild(editBtns);
+      } else {
+        const body = document.createElement("div");
+        body.className = "card-body";
+        body.textContent = note.content;
+        card.appendChild(body);
+      }
+
+      if (note.source?.imageAsset) {
+        const img = document.createElement("img");
+        img.className = "card-thumb";
+        img.alt = tx("Selected region");
+        img.src = `/api/p/quick-notes/assets/${encodeURIComponent(note.source.imageAsset)}`;
+        card.appendChild(img);
+      }
+
+      if (Array.isArray(note.tags) && note.tags.length > 0) {
+        const tagsRow = document.createElement("div");
+        tagsRow.className = "card-tags";
+        for (const tag of note.tags) {
+          const chip = document.createElement("span");
+          chip.className = "note-tag";
+          chip.textContent = `#${tag}`;
+          tagsRow.appendChild(chip);
+        }
+        card.appendChild(tagsRow);
+      }
+
+      const footer = document.createElement("div");
+      footer.className = "card-actions";
+
+      const leftGroup = document.createElement("div");
+      leftGroup.className = "action-group";
+      for (const item of state.cardActions) {
+        const data = item.data || {};
+        const extBtn = document.createElement("button");
+        extBtn.type = "button";
+        extBtn.className = "btn btn-xs";
+        extBtn.textContent = tx(data.label || item.id);
+        if (data.tooltip) extBtn.title = tx(data.tooltip);
+        extBtn.onclick = async () => {
+          if (!data.route) return;
+          const r = await fetch(data.route, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ note }),
+          });
+          const out = await r.json().catch(() => ({}));
+          showBanner(out.message || tx(data.label || item.id));
+          await loadNotes();
+        };
+        leftGroup.appendChild(extBtn);
+      }
+
+      const rightGroup = document.createElement("div");
+      rightGroup.className = "action-group";
+
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "btn btn-xs";
+      copyBtn.textContent = tx("Copy");
+      copyBtn.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(note.content);
+          copyBtn.textContent = tx("Copied");
+          setTimeout(() => { copyBtn.textContent = tx("Copy"); }, 1200);
+        } catch {
+          // ignore clipboard error
+        }
+      };
+
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "btn btn-xs";
+      editBtn.textContent = tx("Edit");
+      editBtn.onclick = () => {
+        state.editingId = note.id;
+        renderNotesList();
+      };
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn btn-xs btn-danger";
+      delBtn.textContent = tx("Delete");
+      delBtn.onclick = async () => {
+        await fetch(`/api/p/quick-notes/notes/${encodeURIComponent(note.id)}`, {
+          method: "DELETE",
+        });
+        await loadNotes();
+      };
+
+      rightGroup.appendChild(copyBtn);
+      rightGroup.appendChild(editBtn);
+      rightGroup.appendChild(delBtn);
+
+      footer.appendChild(leftGroup);
+      footer.appendChild(rightGroup);
+      card.appendChild(footer);
+      listEl.appendChild(card);
+    }
+  }
+
+  function renderAll() {
+    renderHeaderAndRail();
+    renderToolbarSlot();
+    renderNotesList();
+  }
+
+  // Rail scope handlers
+  document.querySelectorAll("[data-scope]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-scope]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.scope = btn.getAttribute("data-scope") || "all";
+      renderNotesList();
+    });
+  });
+
+  // Embedded scope handlers
+  document.querySelectorAll("[data-escope]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-escope]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.scope = btn.getAttribute("data-escope") || "paper";
+      renderNotesList();
+    });
+  });
+
+  document.getElementById("search-input").addEventListener("input", (e) => {
+    state.query = e.target.value || "";
+    renderNotesList();
+  });
+
+  const noteInput = document.getElementById("note-input");
+  const tagsInput = document.getElementById("tags-input");
+  const composerForm = document.getElementById("composer-form");
+
+  async function submitComposer() {
+    const content = noteInput.value.trim();
+    if (!content) return;
+    const rawTags = tagsInput.value
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const payload = {
+      content,
+      tags: rawTags,
+      paperId: isEmbedded && state.currentPaper ? state.currentPaper.id : undefined,
+      paperTitle: isEmbedded && state.currentPaper ? state.currentPaper.title : undefined,
+      bibtexKey: isEmbedded && state.currentPaper ? state.currentPaper.bibtexKey : undefined,
+    };
+
+    const saveBtn = document.getElementById("save-btn");
+    saveBtn.disabled = true;
+    saveBtn.textContent = tx("Saving…");
+    try {
+      const res = await fetch("/api/p/quick-notes/notes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        noteInput.value = "";
+        tagsInput.value = "";
+        await loadNotes();
+      }
+    } finally {
+      saveBtn.disabled = false;
+      saveBtn.textContent = tx("Save Note");
+    }
+  }
+
+  composerForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    void submitComposer();
+  });
+
+  noteInput.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+      e.preventDefault();
+      void submitComposer();
+    }
+  });
+
+  // Listen to host bridge messages (reader context & selection)
+  window.addEventListener("message", (e) => {
+    if (e.origin !== window.location.origin) return;
+    const data = e.data;
+    if (!data || !data.type) return;
+    if (data.type === "paperpi:reader-context") {
+      state.currentPaper = data.paper || null;
+      renderNotesList();
+    } else if (data.type === "paperpi:reader-selection" && data.selection) {
+      if (data.selection.content && !noteInput.value) {
+        noteInput.value = data.selection.content;
+      }
+      noteInput.focus();
+    }
+  });
+
+  if (isEmbedded && window.parent && window.parent !== window) {
+    window.parent.postMessage({ type: "paperpi:reader-context-ready" }, window.location.origin);
+  }
+
+  // Live SSE updates for note mutations & Link 3+ plugin hot reloads
+  const es = new EventSource("/api/events");
+  es.onmessage = (ev) => {
+    try {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === "notes:changed") {
+        void loadNotes();
+      } else if (msg.type === "plugins:updated" || msg.type === "workspace:switched") {
+        void loadSlots();
+        void loadNotes();
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  window.PaperPiI18n?.onChange(() => renderAll());
+  window.PaperPiI18n?.ready();
+  window.PaperPiTheme?.ready();
+
+  void loadSlots();
+  void loadNotes();
+})();
+</script>
+</body>
+</html>

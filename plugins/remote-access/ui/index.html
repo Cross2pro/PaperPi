@@ -1,0 +1,1454 @@
+<!doctype html>
+<html lang="en" data-i18n-title="PaperPi · Remote Web Access">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PaperPi · Remote Web Access</title>
+  <script src="/api/surface-i18n.js"></script>
+  <style>
+    :root {
+      --bg-chrome: #F9F8F6;
+      --bg-rail: #F3F1EC;
+      --bg-card: #FFFFFF;
+      --bg-subtle: #FAF9F7;
+      --border: #E7E5E0;
+      --border-strong: #D6D3CC;
+      --ink: #1A1A1A;
+      --muted: #6B6862;
+      --accent: #2B4C7E;
+      --accent-hover: #223D66;
+      --accent-soft: #EEF3F9;
+      --accent-border: #D4DFEE;
+      --ok-bg: #ECFDF3;
+      --ok-border: #BBF7D0;
+      --ok-ink: #166534;
+      --warn-bg: #FEF6E7;
+      --warn-border: #F6DDA8;
+      --warn-ink: #9A5B13;
+      --err-bg: #FDECEC;
+      --err-border: #F5C2C0;
+      --err-ink: #B42318;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      width: 100%;
+      background: var(--bg-chrome);
+      color: var(--ink);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mono {
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .shell {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+    }
+    .toolbar {
+      min-height: 46px;
+      background: #FFFFFF;
+      border-bottom: 1px solid var(--border);
+      padding: 6px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+    .toolbar-left, .toolbar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .title-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .title-main {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-rail);
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--muted);
+    }
+    .status-chip.ok {
+      background: var(--ok-bg);
+      border-color: var(--ok-border);
+      color: var(--ok-ink);
+    }
+    .status-chip.err {
+      background: var(--err-bg);
+      border-color: var(--err-border);
+      color: var(--err-ink);
+    }
+    .status-chip.starting {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+      color: var(--accent);
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: #8A867E;
+    }
+    .status-chip.ok .dot { background: #16A34A; }
+    .status-chip.err .dot { background: #DC2626; }
+    .status-chip.starting .dot { background: var(--accent); }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 6px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #FFFFFF;
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.12s, border-color 0.12s, opacity 0.12s;
+    }
+    .btn:hover { background: var(--bg-rail); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #FFFFFF;
+    }
+    .btn.primary:hover { background: var(--accent-hover); }
+    .btn.danger {
+      background: var(--err-bg);
+      border-color: var(--err-border);
+      color: var(--err-ink);
+    }
+    .btn.danger:hover { background: #FAD7D5; }
+    .btn.sm {
+      padding: 4px 9px;
+      font-size: 11.5px;
+    }
+
+    select.ctrl, input.ctrl {
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      padding: 5px 9px;
+      font-size: 12px;
+      background: #FFFFFF;
+      color: var(--ink);
+      outline: none;
+    }
+    select.ctrl:focus, input.ctrl:focus {
+      border-color: var(--accent);
+    }
+
+    .scroll-area {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 20px 28px;
+    }
+    .grid {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 340px;
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 900px) {
+      .grid { grid-template-columns: minmax(0, 1fr); }
+    }
+    .col {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-width: 0;
+    }
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .card-head {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: #FCFBF9;
+    }
+    .card-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+      margin: 0;
+    }
+    .card-body {
+      padding: 16px;
+    }
+
+    .hero-empty {
+      padding: 26px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .hero-empty h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+    }
+    .hero-empty p {
+      margin: 0;
+      font-size: 12.5px;
+      line-height: 1.6;
+      color: var(--muted);
+    }
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .info-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-subtle);
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .info-pill.ok {
+      background: var(--ok-bg);
+      border-color: var(--ok-border);
+      color: var(--ok-ink);
+    }
+    .info-pill.warn {
+      background: var(--warn-bg);
+      border-color: var(--warn-border);
+      color: var(--warn-ink);
+    }
+
+    .error-banner {
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--err-border);
+      background: var(--err-bg);
+      color: var(--err-ink);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .url-box {
+      padding: 12px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--accent-border);
+      background: var(--accent-soft);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .url-label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--accent);
+      margin-bottom: 3px;
+    }
+    .url-link {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+      text-decoration: none;
+      word-break: break-all;
+    }
+    .url-link:hover { text-decoration: underline; }
+
+    .auth-split {
+      margin-top: 14px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 196px;
+      gap: 16px;
+      align-items: center;
+    }
+    @media (max-width: 640px) {
+      .auth-split { grid-template-columns: minmax(0, 1fr); }
+    }
+    .code-panel {
+      padding: 14px 16px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .code-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .code-value {
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      color: var(--accent);
+      line-height: 1.2;
+      user-select: all;
+    }
+    .progress-track {
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: var(--border);
+      overflow: hidden;
+    }
+    .progress-bar {
+      height: 100%;
+      background: var(--accent);
+      transition: width 0.5s linear;
+    }
+    .progress-bar.warn { background: #D97706; }
+    .meta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .qr-panel {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #FFFFFF;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+    .qr-img {
+      width: 156px;
+      height: 156px;
+      display: block;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: #FFFFFF;
+    }
+    .seg {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+      width: 100%;
+    }
+    .seg button {
+      flex: 1;
+      border: 0;
+      background: var(--bg-subtle);
+      color: var(--muted);
+      font-size: 10.5px;
+      font-weight: 500;
+      padding: 4px 6px;
+      cursor: pointer;
+    }
+    .seg button.active {
+      background: var(--accent);
+      color: #FFFFFF;
+    }
+
+    .sub-urls {
+      margin-top: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .chip-btn {
+      border: 1px solid var(--border);
+      background: var(--bg-subtle);
+      color: var(--ink);
+      border-radius: 5px;
+      padding: 2px 7px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .chip-btn:hover { background: var(--bg-rail); }
+
+    .issue-bar {
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-subtle);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .list-row {
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .list-row:last-child { border-bottom: 0; }
+    .list-main {
+      min-width: 0;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .list-top {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .list-sub {
+      font-size: 11.5px;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .badge {
+      font-size: 10.5px;
+      font-weight: 500;
+      padding: 1px 7px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-rail);
+      color: var(--muted);
+    }
+    .badge.active {
+      background: var(--ok-bg);
+      border-color: var(--ok-border);
+      color: var(--ok-ink);
+    }
+    .badge.warn {
+      background: var(--warn-bg);
+      border-color: var(--warn-border);
+      color: var(--warn-ink);
+    }
+    .badge.err {
+      background: var(--err-bg);
+      border-color: var(--err-border);
+      color: var(--err-ink);
+    }
+    .empty-note {
+      padding: 18px 16px;
+      font-size: 12px;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-bottom: 12px;
+    }
+    .field:last-child { margin-bottom: 0; }
+    .field label {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink);
+    }
+    .field-help {
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    .check-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--ink);
+      cursor: pointer;
+      line-height: 1.45;
+      margin-bottom: 12px;
+    }
+    .check-row input { margin-top: 2px; }
+    .kv-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      font-size: 11.5px;
+    }
+    .kv-item {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      align-items: baseline;
+    }
+    .kv-k { color: var(--muted); flex-shrink: 0; }
+    .kv-v {
+      color: var(--ink);
+      text-align: right;
+      word-break: break-all;
+    }
+    pre.logs {
+      margin: 10px 0 0;
+      padding: 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg-subtle);
+      font-size: 10.5px;
+      line-height: 1.45;
+      max-height: 200px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <!-- Top Toolbar -->
+    <header class="toolbar">
+      <div class="toolbar-left">
+        <div class="title-group">
+          <span class="title-main" data-i18n="Public Gateway & Expiring Authorization">Public Gateway & Expiring Authorization</span>
+          <span id="statusChip" class="status-chip">
+            <span class="dot"></span>
+            <span id="statusLabel">Offline</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="toolbar-right">
+        <select id="providerSelect" class="ctrl" aria-label="Tunnel Provider">
+          <option value="auto" data-i18n="Auto Public Tunnel (Recommended · Auto-Fallback)">Auto Public Tunnel (Recommended · Auto-Fallback)</option>
+          <option value="cloudflared" data-i18n="Cloudflare Quick Tunnel">Cloudflare Quick Tunnel</option>
+          <option value="localhost-run" data-i18n="localhost.run (Built-in SSH · Free HTTPS)">localhost.run (Built-in SSH · Free HTTPS)</option>
+          <option value="pinggy" data-i18n="Pinggy.io (Built-in SSH :443 · Free HTTPS)">Pinggy.io (Built-in SSH :443 · Free HTTPS)</option>
+          <option value="cloudflared-named" data-i18n="Cloudflare Named Tunnel (Token)">Cloudflare Named Tunnel (Token)</option>
+          <option value="custom-cmd" data-i18n="Custom Tunnel Command (frpc / ngrok / ssh)">Custom Tunnel Command (frpc / ngrok / ssh)</option>
+          <option value="lan-direct" data-i18n="LAN / Direct Port (0.0.0.0)">LAN / Direct Port (0.0.0.0)</option>
+        </select>
+
+        <button id="toggleRunBtn" type="button" class="btn primary">Start Public Access</button>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <div class="scroll-area">
+      <div class="grid">
+        <!-- Left Main Column -->
+        <div class="col">
+          <div id="errorBanner" class="error-banner hidden"></div>
+
+          <!-- Hero Card when Stopped -->
+          <section id="stoppedHeroCard" class="card">
+            <div class="hero-empty">
+              <h2 data-i18n="Ready to expose PaperPi safely">Ready to expose PaperPi safely</h2>
+              <p data-i18n="Launch an authenticated reverse-proxy gateway and public tunnel with one click. Visitors must enter an expiring authorization code (10 min default) before reaching your workspace.">
+                Launch an authenticated reverse-proxy gateway and public tunnel with one click. Visitors must enter an expiring authorization code (10 min default) before reaching your workspace.
+              </p>
+              <div class="pill-row">
+                <span id="cfDetectPill" class="info-pill">Cloudflared detected</span>
+                <span id="sshDetectPill" class="info-pill">OpenSSH detected</span>
+                <span id="guardPill" class="info-pill ok">Host route guard ON</span>
+                <span class="info-pill" data-i18n="Default 10 min TTL">Default 10 min TTL</span>
+              </div>
+              <p class="field-help" data-i18n="Auto mode tries Cloudflare Quick Tunnel first and falls back to localhost.run or Pinggy.io automatically if Cloudflare rate-limits (429).">
+                Auto mode tries Cloudflare Quick Tunnel first and falls back to localhost.run or Pinggy.io automatically if Cloudflare rate-limits (429).
+              </p>
+              <div>
+                <button id="heroStartBtn" type="button" class="btn primary" data-i18n="Start Public Access">Start Public Access</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Live Public Access & Current Code Hero Card -->
+          <section id="liveHeroCard" class="card hidden">
+            <div class="card-head">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <h2 class="card-title" data-i18n="Public Access URL">Public Access URL</h2>
+                <span id="activeProviderBadge" class="badge hidden"></span>
+              </div>
+              <span class="badge active" data-i18n="Default 10 min TTL">Default 10 min TTL</span>
+            </div>
+            <div class="card-body">
+              <div class="url-box">
+                <div style="min-width:0; flex:1;">
+                  <div class="url-label" data-i18n="Public Access URL">Public Access URL</div>
+                  <a id="publicUrlLink" class="url-link mono" href="#" target="_blank" rel="noopener noreferrer">—</a>
+                </div>
+                <div class="btn-row">
+                  <button id="copyUrlBtn" type="button" class="btn sm" data-i18n="Copy">Copy</button>
+                  <a id="openUrlBtn" class="btn sm primary" href="#" target="_blank" rel="noopener noreferrer" data-i18n="Open">Open</a>
+                </div>
+              </div>
+
+              <div id="subUrlsRow" class="sub-urls hidden"></div>
+
+              <div class="auth-split">
+                <div class="code-panel">
+                  <div class="code-header">
+                    <span class="field-label" style="font-size:12px;font-weight:600;" data-i18n="Current Authorization Code">Current Authorization Code</span>
+                    <button id="refreshCodeBtn" type="button" class="btn sm" data-i18n="New Code">New Code</button>
+                  </div>
+                  <div id="primaryCodeText" class="code-value mono">---- ----</div>
+                  <div class="progress-track">
+                    <div id="codeProgressBar" class="progress-bar" style="width: 100%"></div>
+                  </div>
+                  <div class="meta-row">
+                    <span id="codeCountdownText">—</span>
+                    <span id="codeUsesText">—</span>
+                  </div>
+                  <div class="btn-row">
+                    <button id="copyCodeBtn" type="button" class="btn sm primary" data-i18n="Copy Code">Copy Code</button>
+                    <button id="copyMagicBtn" type="button" class="btn sm" data-i18n="Copy Magic Link">Copy Magic Link</button>
+                  </div>
+                </div>
+
+                <div class="qr-panel">
+                  <img id="qrImg" class="qr-img" alt="QR Code" />
+                  <div class="seg">
+                    <button id="qrMagicBtn" type="button" class="active" data-i18n="Direct Auth QR">Direct Auth QR</button>
+                    <button id="qrUrlBtn" type="button" data-i18n="URL Only QR">URL Only QR</button>
+                  </div>
+                  <span style="font-size:11px;color:var(--muted);" data-i18n="Scan to Authorize">Scan to Authorize</span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Authorization Codes List -->
+          <section class="card">
+            <div class="card-head">
+              <h2 class="card-title" data-i18n="Active & Recent Codes">Active & Recent Codes</h2>
+            </div>
+            <form id="issueCodeForm" class="issue-bar">
+              <select id="issueTtlSelect" class="ctrl" aria-label="TTL">
+                <option value="5" data-i18n="5 minutes">5 minutes</option>
+                <option value="10" selected data-i18n="10 minutes (Default)">10 minutes (Default)</option>
+                <option value="15" data-i18n="15 minutes">15 minutes</option>
+                <option value="30" data-i18n="30 minutes">30 minutes</option>
+                <option value="60" data-i18n="60 minutes">60 minutes</option>
+              </select>
+              <select id="issueUsesSelect" class="ctrl" aria-label="Uses">
+                <option value="" data-i18n="Unlimited">Unlimited</option>
+                <option value="1" data-i18n="Single use (1x)">Single use (1x)</option>
+                <option value="3" data-i18n="3 uses (3x)">3 uses (3x)</option>
+              </select>
+              <input
+                id="issueLabelInput"
+                type="text"
+                class="ctrl"
+                style="flex:1;min-width:140px;"
+                data-i18n-placeholder="Note / Visitor label (optional)…"
+                placeholder="Note / Visitor label (optional)…"
+              />
+              <button type="submit" class="btn sm primary" data-i18n="Issue">Issue</button>
+            </form>
+            <div id="codesList"></div>
+          </section>
+
+          <!-- Visitor Sessions -->
+          <section class="card">
+            <div class="card-head">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <h2 class="card-title" data-i18n="Active Visitor Sessions">Active Visitor Sessions</h2>
+                <span id="sessionCountBadge" class="badge">0 active</span>
+              </div>
+              <button id="revokeAllBtn" type="button" class="btn sm danger" data-i18n="Revoke All">Revoke All</button>
+            </div>
+            <div id="sessionsList"></div>
+          </section>
+        </div>
+
+        <!-- Right Rail: Settings & Diagnostics -->
+        <aside class="col">
+          <section class="card">
+            <div class="card-head">
+              <h2 class="card-title" data-i18n="Gateway Settings">Gateway Settings</h2>
+              <button id="saveSettingsBtn" type="button" class="btn sm primary" data-i18n="Save Settings">Save Settings</button>
+            </div>
+            <div class="card-body">
+              <div class="field">
+                <label for="cfgCodeTtl" data-i18n="Default Authorization Code TTL">Default Authorization Code TTL</label>
+                <select id="cfgCodeTtl" class="ctrl">
+                  <option value="5" data-i18n="5 minutes">5 minutes</option>
+                  <option value="10" data-i18n="10 minutes (Default)">10 minutes (Default)</option>
+                  <option value="15" data-i18n="15 minutes">15 minutes</option>
+                  <option value="30" data-i18n="30 minutes">30 minutes</option>
+                  <option value="60" data-i18n="60 minutes">60 minutes</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="cfgSessionTtl" data-i18n="Authorized Session Duration">Authorized Session Duration</label>
+                <select id="cfgSessionTtl" class="ctrl">
+                  <option value="30" data-i18n="30 minutes">30 minutes</option>
+                  <option value="120" data-i18n="2 hours (Default)">2 hours (Default)</option>
+                  <option value="480" data-i18n="8 hours">8 hours</option>
+                  <option value="1440" data-i18n="24 hours">24 hours</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="cfgPort" data-i18n="Gateway Listen Port">Gateway Listen Port</label>
+                <input id="cfgPort" type="number" min="1" max="65535" class="ctrl mono" value="8790" />
+              </div>
+
+              <div id="tokenFieldWrap" class="field hidden">
+                <label for="cfgTunnelToken" data-i18n="Tunnel Token">Tunnel Token</label>
+                <input
+                  id="cfgTunnelToken"
+                  type="password"
+                  class="ctrl mono"
+                  data-i18n-placeholder="Paste Cloudflare Tunnel Token…"
+                  placeholder="Paste Cloudflare Tunnel Token…"
+                />
+              </div>
+
+              <div id="customCmdFieldWrap" class="field hidden">
+                <label for="cfgCustomCmd" data-i18n="Custom Tunnel Command">Custom Tunnel Command</label>
+                <input
+                  id="cfgCustomCmd"
+                  type="text"
+                  class="ctrl mono"
+                  placeholder="ngrok http {{port}}"
+                />
+              </div>
+
+              <div id="customUrlFieldWrap" class="field hidden">
+                <label for="cfgCustomUrl" data-i18n="Custom Public URL (Optional)">Custom Public URL (Optional)</label>
+                <input
+                  id="cfgCustomUrl"
+                  type="text"
+                  class="ctrl mono"
+                  placeholder="https://paper.example.com"
+                />
+              </div>
+
+              <label class="check-row">
+                <input id="cfgProtectHost" type="checkbox" checked />
+                <span data-i18n="Block host-level admin routes from public visitors (workspace switch, config, plugin settings)">
+                  Block host-level admin routes from public visitors (workspace switch, config, plugin settings)
+                </span>
+              </label>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-head">
+              <h2 class="card-title" data-i18n="Environment & Logs">Environment & Logs</h2>
+              <button id="toggleLogsBtn" type="button" class="btn sm" data-i18n="Show Logs">Show Logs</button>
+            </div>
+            <div class="card-body">
+              <div class="kv-list">
+                <div class="kv-item">
+                  <span class="kv-k">cloudflared</span>
+                  <span id="envCfVal" class="kv-v mono">—</span>
+                </div>
+                <div class="kv-item">
+                  <span class="kv-k">ssh</span>
+                  <span id="envSshVal" class="kv-v mono">—</span>
+                </div>
+                <div class="kv-item">
+                  <span class="kv-k" data-i18n="Upstream Target">Upstream Target</span>
+                  <span id="envUpstreamVal" class="kv-v mono">—</span>
+                </div>
+                <div class="kv-item">
+                  <span class="kv-k" data-i18n="Local Auth Gateway">Local Auth Gateway</span>
+                  <span id="envGatewayVal" class="kv-v mono">—</span>
+                </div>
+                <div class="kv-item">
+                  <span class="kv-k" data-i18n="LAN Addresses">LAN Addresses</span>
+                  <span id="envLanVal" class="kv-v mono">—</span>
+                </div>
+              </div>
+              <pre id="logsPre" class="logs mono hidden"></pre>
+            </div>
+          </section>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var BASE = "/api/p/remote-access";
+      var tx = function (s) { return window.PaperPiI18n ? window.PaperPiI18n.tx(s) : s; };
+
+      var state = {
+        data: null,
+        busy: false,
+        actionMode: null, // "starting" | "stopping" | null
+        qrMode: "magic", // "magic" | "url"
+        showLogs: false,
+        confirmRevokeAll: false,
+        confirmTimer: null,
+        lastQrKey: "",
+        settingsDirty: false,
+        savedFeedback: false
+      };
+
+      var els = {
+        statusChip: document.getElementById("statusChip"),
+        statusLabel: document.getElementById("statusLabel"),
+        providerSelect: document.getElementById("providerSelect"),
+        toggleRunBtn: document.getElementById("toggleRunBtn"),
+        errorBanner: document.getElementById("errorBanner"),
+        stoppedHeroCard: document.getElementById("stoppedHeroCard"),
+        heroStartBtn: document.getElementById("heroStartBtn"),
+        cfDetectPill: document.getElementById("cfDetectPill"),
+        sshDetectPill: document.getElementById("sshDetectPill"),
+        guardPill: document.getElementById("guardPill"),
+        liveHeroCard: document.getElementById("liveHeroCard"),
+        activeProviderBadge: document.getElementById("activeProviderBadge"),
+        publicUrlLink: document.getElementById("publicUrlLink"),
+        copyUrlBtn: document.getElementById("copyUrlBtn"),
+        openUrlBtn: document.getElementById("openUrlBtn"),
+        subUrlsRow: document.getElementById("subUrlsRow"),
+        refreshCodeBtn: document.getElementById("refreshCodeBtn"),
+        primaryCodeText: document.getElementById("primaryCodeText"),
+        codeProgressBar: document.getElementById("codeProgressBar"),
+        codeCountdownText: document.getElementById("codeCountdownText"),
+        codeUsesText: document.getElementById("codeUsesText"),
+        copyCodeBtn: document.getElementById("copyCodeBtn"),
+        copyMagicBtn: document.getElementById("copyMagicBtn"),
+        qrImg: document.getElementById("qrImg"),
+        qrMagicBtn: document.getElementById("qrMagicBtn"),
+        qrUrlBtn: document.getElementById("qrUrlBtn"),
+        issueCodeForm: document.getElementById("issueCodeForm"),
+        issueTtlSelect: document.getElementById("issueTtlSelect"),
+        issueUsesSelect: document.getElementById("issueUsesSelect"),
+        issueLabelInput: document.getElementById("issueLabelInput"),
+        codesList: document.getElementById("codesList"),
+        sessionCountBadge: document.getElementById("sessionCountBadge"),
+        revokeAllBtn: document.getElementById("revokeAllBtn"),
+        sessionsList: document.getElementById("sessionsList"),
+        saveSettingsBtn: document.getElementById("saveSettingsBtn"),
+        cfgCodeTtl: document.getElementById("cfgCodeTtl"),
+        cfgSessionTtl: document.getElementById("cfgSessionTtl"),
+        cfgPort: document.getElementById("cfgPort"),
+        cfgTunnelToken: document.getElementById("cfgTunnelToken"),
+        cfgCustomCmd: document.getElementById("cfgCustomCmd"),
+        cfgCustomUrl: document.getElementById("cfgCustomUrl"),
+        cfgProtectHost: document.getElementById("cfgProtectHost"),
+        tokenFieldWrap: document.getElementById("tokenFieldWrap"),
+        customCmdFieldWrap: document.getElementById("customCmdFieldWrap"),
+        customUrlFieldWrap: document.getElementById("customUrlFieldWrap"),
+        toggleLogsBtn: document.getElementById("toggleLogsBtn"),
+        envCfVal: document.getElementById("envCfVal"),
+        envSshVal: document.getElementById("envSshVal"),
+        envUpstreamVal: document.getElementById("envUpstreamVal"),
+        envGatewayVal: document.getElementById("envGatewayVal"),
+        envLanVal: document.getElementById("envLanVal"),
+        logsPre: document.getElementById("logsPre")
+      };
+
+      function fmtDuration(ms) {
+        var totalSec = Math.max(0, Math.floor(ms / 1000));
+        var h = Math.floor(totalSec / 3600);
+        var m = Math.floor((totalSec % 3600) / 60);
+        var s = totalSec % 60;
+        var pad = function (n) { return n < 10 ? "0" + n : String(n); };
+        return h > 0 ? h + ":" + pad(m) + ":" + pad(s) : pad(m) + ":" + pad(s);
+      }
+
+      function copyWithFeedback(text, btn, originalKey) {
+        if (!text) return;
+        navigator.clipboard.writeText(text).then(function () {
+          btn.textContent = tx("Copied");
+          setTimeout(function () {
+            btn.textContent = tx(originalKey);
+          }, 1400);
+        }).catch(function () {});
+      }
+
+      function syncProviderFieldVisibility(provider) {
+        els.tokenFieldWrap.classList.toggle("hidden", provider !== "cloudflared-named");
+        els.customCmdFieldWrap.classList.toggle("hidden", provider !== "custom-cmd");
+        var autoUrlProviders = ["auto", "cloudflared", "localhost-run", "pinggy"];
+        els.customUrlFieldWrap.classList.toggle("hidden", autoUrlProviders.indexOf(provider) !== -1);
+      }
+
+      function hydrateSettingsInputs(settings) {
+        if (!settings || state.settingsDirty) return;
+        els.providerSelect.value = settings.provider || "auto";
+        els.cfgCodeTtl.value = String(settings.codeTtlMinutes || 10);
+        els.issueTtlSelect.value = String(settings.codeTtlMinutes || 10);
+        els.cfgSessionTtl.value = String(settings.sessionTtlMinutes || 120);
+        els.cfgPort.value = String(settings.gatewayPort || 8790);
+        els.cfgTunnelToken.value = settings.tunnelToken || "";
+        els.cfgCustomCmd.value = settings.customCommand || "";
+        els.cfgCustomUrl.value = settings.customPublicUrl || "";
+        els.cfgProtectHost.checked = settings.protectHostRoutes !== false;
+        syncProviderFieldVisibility(els.providerSelect.value);
+      }
+
+      async function fetchStatus() {
+        try {
+          var res = await fetch(BASE + "/status");
+          if (!res.ok) return;
+          state.data = await res.json();
+          hydrateSettingsInputs(state.data.settings);
+          render();
+        } catch (err) {
+          // ignore transient poll failures
+        }
+      }
+
+      function collectSettingsFromForm() {
+        return {
+          provider: els.providerSelect.value,
+          codeTtlMinutes: Number(els.cfgCodeTtl.value || 10),
+          sessionTtlMinutes: Number(els.cfgSessionTtl.value || 120),
+          gatewayPort: Number(els.cfgPort.value || 8790),
+          tunnelToken: els.cfgTunnelToken.value,
+          customCommand: els.cfgCustomCmd.value,
+          customPublicUrl: els.cfgCustomUrl.value,
+          protectHostRoutes: els.cfgProtectHost.checked
+        };
+      }
+
+      async function handleStart() {
+        if (state.busy) return;
+        state.busy = true;
+        state.actionMode = "starting";
+        render();
+        try {
+          var payload = collectSettingsFromForm();
+          var res = await fetch(BASE + "/start", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          });
+          var body = await res.json().catch(function () { return {}; });
+          if (res.ok) {
+            state.data = body;
+            state.settingsDirty = false;
+          } else if (body.status) {
+            state.data = body.status;
+          }
+        } finally {
+          state.busy = false;
+          state.actionMode = null;
+          await fetchStatus();
+        }
+      }
+
+      async function handleStop() {
+        if (state.busy) return;
+        state.busy = true;
+        state.actionMode = "stopping";
+        render();
+        try {
+          var res = await fetch(BASE + "/stop", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ revokeSessions: false })
+          });
+          if (res.ok) {
+            state.data = await res.json();
+          }
+        } finally {
+          state.busy = false;
+          state.actionMode = null;
+          render();
+        }
+      }
+
+      async function issueCode(opts) {
+        var res = await fetch(BASE + "/codes", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(opts || {})
+        });
+        var body = await res.json().catch(function () { return {}; });
+        if (body.status) {
+          state.data = body.status;
+          render();
+        } else {
+          await fetchStatus();
+        }
+      }
+
+      function renderCodes(codes, now) {
+        if (!codes || codes.length === 0) {
+          els.codesList.innerHTML = '<div class="empty-note">' + tx("No authorization codes issued yet.") + "</div>";
+          return;
+        }
+        els.codesList.innerHTML = "";
+        codes.forEach(function (c) {
+          var row = document.createElement("div");
+          row.className = "list-row";
+
+          var main = document.createElement("div");
+          main.className = "list-main";
+
+          var top = document.createElement("div");
+          top.className = "list-top";
+
+          var codeEl = document.createElement("span");
+          codeEl.className = "mono";
+          codeEl.style.fontWeight = "600";
+          codeEl.style.fontSize = "13px";
+          codeEl.textContent = c.code;
+          top.appendChild(codeEl);
+
+          var statusBadge = document.createElement("span");
+          var statusLabel =
+            c.status === "active"
+              ? "Active"
+              : c.status === "expired"
+                ? "Expired"
+                : c.status === "revoked"
+                  ? "Revoked"
+                  : "Exhausted";
+          statusBadge.className = "badge " + (c.status === "active" ? "active" : c.status === "expired" ? "warn" : "err");
+          statusBadge.textContent = tx(statusLabel);
+          top.appendChild(statusBadge);
+
+          if (c.label) {
+            var lbl = document.createElement("span");
+            lbl.className = "badge";
+            lbl.textContent = c.label;
+            top.appendChild(lbl);
+          }
+
+          var sub = document.createElement("div");
+          sub.className = "list-sub";
+          var leftMs = c.status === "active" ? Math.max(0, c.expiresAt - now) : 0;
+          var leftSpan = document.createElement("span");
+          leftSpan.textContent = c.status === "active" ? tx("Left: " + fmtDuration(leftMs)) : new Date(c.expiresAt).toLocaleTimeString();
+          sub.appendChild(leftSpan);
+
+          var usesSpan = document.createElement("span");
+          usesSpan.textContent = c.maxUses
+            ? tx("Used " + c.usedCount + " / " + c.maxUses)
+            : tx("Used " + c.usedCount + " times");
+          sub.appendChild(usesSpan);
+
+          main.appendChild(top);
+          main.appendChild(sub);
+          row.appendChild(main);
+
+          var actions = document.createElement("div");
+          actions.className = "btn-row";
+
+          if (c.status === "active") {
+            var copyBtn = document.createElement("button");
+            copyBtn.type = "button";
+            copyBtn.className = "btn sm";
+            copyBtn.textContent = tx("Copy");
+            copyBtn.onclick = function () { copyWithFeedback(c.code, copyBtn, "Copy"); };
+            actions.appendChild(copyBtn);
+
+            var revBtn = document.createElement("button");
+            revBtn.type = "button";
+            revBtn.className = "btn sm danger";
+            revBtn.textContent = tx("Revoke");
+            revBtn.onclick = async function () {
+              var r = await fetch(BASE + "/codes/" + encodeURIComponent(c.id), { method: "DELETE" });
+              var b = await r.json().catch(function () { return {}; });
+              if (b.status) { state.data = b.status; render(); } else { await fetchStatus(); }
+            };
+            actions.appendChild(revBtn);
+          }
+
+          row.appendChild(actions);
+          els.codesList.appendChild(row);
+        });
+      }
+
+      function renderSessions(sessions, now) {
+        var active = (sessions || []).filter(function (s) { return s.active && now < s.expiresAt; });
+        els.sessionCountBadge.textContent = tx(active.length + " active");
+        els.sessionCountBadge.className = "badge " + (active.length > 0 ? "active" : "");
+
+        if (active.length === 0) {
+          els.sessionsList.innerHTML = '<div class="empty-note">' + tx("No remote visitors connected right now.") + "</div>";
+          return;
+        }
+        els.sessionsList.innerHTML = "";
+        active.forEach(function (s) {
+          var row = document.createElement("div");
+          row.className = "list-row";
+
+          var main = document.createElement("div");
+          main.className = "list-main";
+
+          var top = document.createElement("div");
+          top.className = "list-top";
+
+          var dev = document.createElement("span");
+          dev.style.fontWeight = "600";
+          dev.style.fontSize = "12.5px";
+          dev.textContent = s.deviceLabel;
+          top.appendChild(dev);
+
+          if (s.codeLabel) {
+            var lbl = document.createElement("span");
+            lbl.className = "badge";
+            lbl.textContent = s.codeLabel;
+            top.appendChild(lbl);
+          }
+
+          var sub = document.createElement("div");
+          sub.className = "list-sub";
+          var ipSpan = document.createElement("span");
+          ipSpan.className = "mono";
+          ipSpan.textContent = tx("IP: " + s.ip);
+          sub.appendChild(ipSpan);
+
+          var leftSpan = document.createElement("span");
+          leftSpan.textContent = tx("Left: " + fmtDuration(Math.max(0, s.expiresAt - now)));
+          sub.appendChild(leftSpan);
+
+          main.appendChild(top);
+          main.appendChild(sub);
+          row.appendChild(main);
+
+          var kickBtn = document.createElement("button");
+          kickBtn.type = "button";
+          kickBtn.className = "btn sm danger";
+          kickBtn.textContent = tx("Kick");
+          kickBtn.onclick = async function () {
+            var r = await fetch(BASE + "/sessions/" + encodeURIComponent(s.id), { method: "DELETE" });
+            var b = await r.json().catch(function () { return {}; });
+            if (b.status) { state.data = b.status; render(); } else { await fetchStatus(); }
+          };
+          row.appendChild(kickBtn);
+          els.sessionsList.appendChild(row);
+        });
+      }
+
+      function render() {
+        var d = state.data;
+        if (!d) return;
+        var now = Date.now();
+        var t = d.tunnel || {};
+        var isRunning = t.state === "running";
+        var isStarting = state.actionMode === "starting" || t.state === "starting";
+        var isStopping = state.actionMode === "stopping";
+        var isError = t.state === "error";
+
+        var resolvedProv = t.activeProvider || t.provider;
+
+        // Status chip
+        els.statusChip.className = "status-chip" + (isRunning ? " ok" : isError ? " err" : isStarting ? " starting" : "");
+        els.statusLabel.textContent = isStarting
+          ? tx("Starting…")
+          : isRunning
+            ? tx(resolvedProv === "lan-direct" ? "LAN Live" : "Public Live")
+            : isError
+              ? tx("Error")
+              : tx("Offline");
+
+        // Primary toggle button
+        els.toggleRunBtn.disabled = state.busy;
+        els.heroStartBtn.disabled = state.busy;
+        if (isRunning) {
+          els.toggleRunBtn.className = "btn danger";
+          els.toggleRunBtn.textContent = isStopping ? tx("Stopping…") : tx("Stop Access");
+        } else {
+          els.toggleRunBtn.className = "btn primary";
+          els.toggleRunBtn.textContent = isStarting ? tx("Starting…") : tx("Start Public Access");
+        }
+
+        // Error banner with quick-recovery action for Cloudflare 429
+        if (t.error) {
+          els.errorBanner.innerHTML = "";
+          var errMsgEl = document.createElement("div");
+          errMsgEl.textContent = t.error;
+          els.errorBanner.appendChild(errMsgEl);
+          if (/429|Tunnelstore/i.test(t.error) && els.providerSelect.value !== "auto") {
+            var retryRow = document.createElement("div");
+            retryRow.style.marginTop = "8px";
+            var switchBtn = document.createElement("button");
+            switchBtn.type = "button";
+            switchBtn.className = "btn sm primary";
+            switchBtn.textContent = tx("Switch to Auto Fallback & Retry");
+            switchBtn.onclick = function () {
+              els.providerSelect.value = "auto";
+              syncProviderFieldVisibility("auto");
+              state.settingsDirty = false;
+              void handleStart();
+            };
+            retryRow.appendChild(switchBtn);
+            els.errorBanner.appendChild(retryRow);
+          }
+          els.errorBanner.classList.remove("hidden");
+        } else {
+          els.errorBanner.classList.add("hidden");
+        }
+
+        // Environment pills
+        var cf = d.environment && d.environment.cloudflared;
+        var sshEnv = d.environment && d.environment.ssh;
+        els.cfDetectPill.textContent = cf && cf.detected ? tx("Cloudflared detected") : tx("Cloudflared missing");
+        els.cfDetectPill.className = "info-pill " + (cf && cf.detected ? "ok" : "warn");
+        els.sshDetectPill.textContent = sshEnv && sshEnv.detected ? tx("OpenSSH detected") : tx("OpenSSH missing");
+        els.sshDetectPill.className = "info-pill " + (sshEnv && sshEnv.detected ? "ok" : "warn");
+        var protectOn = d.settings && d.settings.protectHostRoutes !== false;
+        els.guardPill.textContent = protectOn ? tx("Host route guard ON") : tx("Host route guard OFF");
+        els.guardPill.className = "info-pill " + (protectOn ? "ok" : "warn");
+
+        // Hero cards toggle
+        els.stoppedHeroCard.classList.toggle("hidden", isRunning);
+        els.liveHeroCard.classList.toggle("hidden", !isRunning);
+
+        if (isRunning) {
+          var provLabels = {
+            "cloudflared": "via Cloudflare",
+            "localhost-run": "via localhost.run",
+            "pinggy": "via Pinggy",
+            "cloudflared-named": "via Cloudflare Named",
+            "custom-cmd": "via Custom Tunnel",
+            "lan-direct": "via LAN"
+          };
+          var badgeLabel = provLabels[resolvedProv] || "";
+          if (badgeLabel) {
+            els.activeProviderBadge.textContent = tx(badgeLabel);
+            els.activeProviderBadge.classList.remove("hidden");
+          } else {
+            els.activeProviderBadge.classList.add("hidden");
+          }
+          var baseUrl = t.publicUrl || (t.lanUrls && t.lanUrls[0]) || (d.gateway && d.gateway.url) || "";
+          els.publicUrlLink.textContent = baseUrl || "—";
+          els.publicUrlLink.href = baseUrl || "#";
+          els.openUrlBtn.href = baseUrl || "#";
+
+          els.copyUrlBtn.onclick = function () { copyWithFeedback(baseUrl, els.copyUrlBtn, "Copy"); };
+
+          // Sub URLs (LAN / gateway)
+          var lanList = t.lanUrls || [];
+          if (lanList.length > 0 && baseUrl !== lanList[0]) {
+            els.subUrlsRow.innerHTML = "";
+            var lbl = document.createElement("span");
+            lbl.textContent = tx("LAN Addresses") + ":";
+            els.subUrlsRow.appendChild(lbl);
+            lanList.slice(0, 3).forEach(function (u) {
+              var cb = document.createElement("button");
+              cb.type = "button";
+              cb.className = "chip-btn mono";
+              cb.textContent = u;
+              cb.onclick = function () { copyWithFeedback(u, cb, u); };
+              els.subUrlsRow.appendChild(cb);
+            });
+            els.subUrlsRow.classList.remove("hidden");
+          } else {
+            els.subUrlsRow.classList.add("hidden");
+          }
+
+          var pCode = d.primaryCode;
+          if (pCode) {
+            var remainingMs = Math.max(0, pCode.expiresAt - now);
+            var totalMs = Math.max(1000, pCode.expiresAt - pCode.createdAt);
+            var pct = Math.max(0, Math.min(100, (remainingMs / totalMs) * 100));
+            els.primaryCodeText.textContent = pCode.code;
+            els.codeProgressBar.style.width = pct.toFixed(1) + "%";
+            els.codeProgressBar.className = "progress-bar" + (remainingMs < 120000 ? " warn" : "");
+            els.codeCountdownText.textContent = tx("Expires in") + ": " + fmtDuration(remainingMs);
+            els.codeUsesText.textContent = pCode.maxUses
+              ? tx("Used " + pCode.usedCount + " / " + pCode.maxUses)
+              : tx("Used " + pCode.usedCount + " times");
+
+            var mLink = baseUrl ? baseUrl + "/?code=" + encodeURIComponent(pCode.code) : "";
+            els.copyCodeBtn.disabled = false;
+            els.copyMagicBtn.disabled = !mLink;
+            els.copyCodeBtn.onclick = function () { copyWithFeedback(pCode.code, els.copyCodeBtn, "Copy Code"); };
+            els.copyMagicBtn.onclick = function () { copyWithFeedback(mLink, els.copyMagicBtn, "Copy Magic Link"); };
+
+            var qrKey = state.qrMode + "|" + baseUrl + "|" + pCode.id;
+            if (state.lastQrKey !== qrKey) {
+              state.lastQrKey = qrKey;
+              els.qrImg.src = BASE + "/qr?mode=" + encodeURIComponent(state.qrMode) + "&codeId=" + encodeURIComponent(pCode.id) + "&t=" + Date.now();
+            }
+          } else {
+            els.primaryCodeText.textContent = "—";
+            els.codeProgressBar.style.width = "0%";
+            els.codeCountdownText.textContent = tx("Expired");
+            els.codeUsesText.textContent = "";
+            els.copyCodeBtn.disabled = true;
+            els.copyMagicBtn.disabled = true;
+
+            var fallbackQrKey = "url|" + baseUrl;
+            if (state.lastQrKey !== fallbackQrKey) {
+              state.lastQrKey = fallbackQrKey;
+              els.qrImg.src = BASE + "/qr?mode=url&t=" + Date.now();
+            }
+          }
+        }
+
+        els.qrMagicBtn.className = state.qrMode === "magic" ? "active" : "";
+        els.qrUrlBtn.className = state.qrMode === "url" ? "active" : "";
+
+        renderCodes(d.codes, now);
+        renderSessions(d.sessions, now);
+
+        // Environment & logs
+        els.envCfVal.textContent = cf && cf.detected
+          ? (cf.version || cf.path)
+          : tx("Not found");
+        els.envSshVal.textContent = sshEnv && sshEnv.detected
+          ? (sshEnv.version || sshEnv.path)
+          : tx("Not found");
+        els.envUpstreamVal.textContent = d.upstream || "—";
+        els.envGatewayVal.textContent = d.gateway && d.gateway.listening ? d.gateway.url : tx("Offline");
+        var envLans = (d.environment && d.environment.lanAddresses) || [];
+        els.envLanVal.textContent = envLans.length > 0 ? envLans.join(", ") : "—";
+
+        els.toggleLogsBtn.textContent = state.showLogs ? tx("Hide Logs") : tx("Show Logs");
+        els.logsPre.classList.toggle("hidden", !state.showLogs);
+        if (state.showLogs) {
+          els.logsPre.textContent = t.logs && t.logs.length > 0 ? t.logs.join("\n") : tx("No logs yet.");
+        }
+
+        els.revokeAllBtn.textContent = state.confirmRevokeAll ? tx("Confirm Revoke All") : tx("Revoke All");
+        els.saveSettingsBtn.textContent = state.savedFeedback ? tx("Saved") : tx("Save Settings");
+      }
+
+      // Wire events
+      els.providerSelect.addEventListener("change", function () {
+        state.settingsDirty = true;
+        syncProviderFieldVisibility(els.providerSelect.value);
+      });
+      [els.cfgCodeTtl, els.cfgSessionTtl, els.cfgPort, els.cfgTunnelToken, els.cfgCustomCmd, els.cfgCustomUrl, els.cfgProtectHost].forEach(function (el) {
+        el.addEventListener("input", function () { state.settingsDirty = true; });
+        el.addEventListener("change", function () { state.settingsDirty = true; });
+      });
+
+      els.toggleRunBtn.addEventListener("click", function () {
+        if (state.data && state.data.tunnel && state.data.tunnel.state === "running") {
+          void handleStop();
+        } else {
+          void handleStart();
+        }
+      });
+      els.heroStartBtn.addEventListener("click", function () {
+        void handleStart();
+      });
+
+      els.refreshCodeBtn.addEventListener("click", function () {
+        void issueCode({ ttlMinutes: Number(els.cfgCodeTtl.value || 10) });
+      });
+
+      els.qrMagicBtn.addEventListener("click", function () {
+        state.qrMode = "magic";
+        state.lastQrKey = "";
+        render();
+      });
+      els.qrUrlBtn.addEventListener("click", function () {
+        state.qrMode = "url";
+        state.lastQrKey = "";
+        render();
+      });
+
+      els.issueCodeForm.addEventListener("submit", function (e) {
+        e.preventDefault();
+        var ttl = Number(els.issueTtlSelect.value || 10);
+        var usesRaw = els.issueUsesSelect.value;
+        var label = els.issueLabelInput.value.trim();
+        els.issueLabelInput.value = "";
+        void issueCode({
+          ttlMinutes: ttl,
+          maxUses: usesRaw ? Number(usesRaw) : null,
+          label: label
+        });
+      });
+
+      els.revokeAllBtn.addEventListener("click", async function () {
+        if (!state.confirmRevokeAll) {
+          state.confirmRevokeAll = true;
+          render();
+          if (state.confirmTimer) clearTimeout(state.confirmTimer);
+          state.confirmTimer = setTimeout(function () {
+            state.confirmRevokeAll = false;
+            render();
+          }, 3000);
+          return;
+        }
+        state.confirmRevokeAll = false;
+        if (state.confirmTimer) clearTimeout(state.confirmTimer);
+        var res = await fetch(BASE + "/revoke-all", { method: "POST" });
+        var body = await res.json().catch(function () { return {}; });
+        if (body.status) { state.data = body.status; render(); } else { await fetchStatus(); }
+      });
+
+      els.saveSettingsBtn.addEventListener("click", async function () {
+        var payload = collectSettingsFromForm();
+        var res = await fetch(BASE + "/settings", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        var body = await res.json().catch(function () { return {}; });
+        state.settingsDirty = false;
+        state.savedFeedback = true;
+        if (body.status) { state.data = body.status; }
+        render();
+        setTimeout(function () {
+          state.savedFeedback = false;
+          render();
+        }, 1500);
+      });
+
+      els.toggleLogsBtn.addEventListener("click", function () {
+        state.showLogs = !state.showLogs;
+        render();
+      });
+
+      if (window.PaperPiI18n) {
+        window.PaperPiI18n.onChange(render);
+        window.PaperPiI18n.ready();
+      }
+
+      void fetchStatus();
+      setInterval(function () {
+        if (!document.hidden) render();
+      }, 1000);
+      setInterval(function () {
+        if (!document.hidden) void fetchStatus();
+      }, 5000);
+    })();
+  </script>
+</body>
+</html>

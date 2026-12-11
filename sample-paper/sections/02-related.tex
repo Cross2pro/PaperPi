@@ -1,0 +1,10 @@
+\section{Related Work}
+\label{sec:related}
+
+\subsection{IO-Aware Exact Attention}
+Exact attention kernels optimize GPU SRAM utilization to avoid materializing the full $N \times N$ attention matrix in HBM~\cite{dao2023flashattention2}. While FlashAttention-2 reduces memory footprint to $O(N)$, total floating-point operations remain $O(N^2 d)$ across all sequence positions.
+
+\subsection{Distributed and Sparse Long-Context Models}
+Ring Attention distributes blockwise self-attention across device meshes~\cite{liu2024ringattention}, whereas structured state-space architectures replace attention with linear recurrences~\cite{gu2024mamba}. In contrast, \textsc{SparseRoute} retains exact key-value retrieval over dynamically selected blocks, bridging sparse routing with hardware-aligned block kernels.
+
+Prior work~\cite{vaswani2017attention} investigates Attention Is All You Need.

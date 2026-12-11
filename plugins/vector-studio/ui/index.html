@@ -1,0 +1,1164 @@
+<!doctype html>
+<html lang="en" data-i18n-title="PaperPi · Vector Figure Studio">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PaperPi · Vector Figure Studio</title>
+<script src="/api/surface-i18n.js"></script>
+<script src="/api/surface-theme.js"></script>
+<style>
+  :root {
+    --bg-chrome: #F9F8F6;
+    --bg-card: #FFFFFF;
+    --bg-rail: #F3F1EC;
+    --bg-tray: #EFECE6;
+    --bg-subtle: #FAF9F7;
+    --bg-hover: #E8E5DE;
+    --bg-input: #FDFCFB;
+    --border: #E7E5E0;
+    --border-strong: #D6D3CC;
+    --ink: #1A1A1A;
+    --muted: #6B6862;
+    --accent: #2B4C7E;
+    --accent-hover: #223D66;
+    --accent-fg: #FFFFFF;
+    --accent-soft: #EEF3F9;
+    --accent-border: #D4DFEE;
+    --ok-bg: #ECFDF3;
+    --ok-ink: #166534;
+    --warn-ink: #9A5B13;
+    --status-error-fg: #B42318;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; width: 100%;
+    background: var(--bg-chrome);
+    color: var(--ink);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .layout { display: flex; height: 100%; width: 100%; overflow: hidden; }
+  .rail {
+    width: 220px; min-width: 165px; max-width: 420px; flex-shrink: 0; background: var(--bg-rail);
+    border-right: 1px solid var(--border); padding: 10px;
+    display: flex; flex-direction: column; gap: 14px; overflow-y: auto; user-select: none;
+  }
+  .splitter {
+    width: 6px; margin-left: -3px; margin-right: -3px; cursor: col-resize;
+    flex-shrink: 0; z-index: 20; position: relative;
+  }
+  .splitter::after {
+    content: ""; position: absolute; top: 0; bottom: 0; left: 2.5px; width: 1.5px;
+    background: transparent; transition: background 0.12s;
+  }
+  .splitter:hover::after, .splitter.dragging::after { background: var(--accent); }
+  .rail-head {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted);
+    padding: 0 4px;
+  }
+  .item-btn {
+    width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    border: 1px solid transparent; background: transparent; border-radius: 6px;
+    padding: 6px 8px; font-size: 12px; color: var(--muted); cursor: pointer; text-align: left;
+  }
+  .item-btn:hover { background: var(--bg-hover, #E8E5DE); color: var(--ink); }
+  .item-btn.active { background: var(--bg-card, #FFFFFF); border-color: var(--border); color: var(--accent); font-weight: 600; }
+  .dot-ok { width: 6px; height: 6px; border-radius: 999px; background: var(--ok-ink, #166534); flex-shrink: 0; }
+
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .toolbar {
+    height: 42px; background: var(--bg-card, #FFFFFF); border-bottom: 1px solid var(--border);
+    padding: 0 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-shrink: 0;
+  }
+  .btn-row { display: flex; align-items: center; gap: 6px; }
+  .btn {
+    border: 1px solid var(--border); background: var(--bg-card, #FFFFFF); color: var(--ink);
+    border-radius: 6px; padding: 4px 10px; font-size: 12px; font-weight: 500;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+  }
+  .btn:hover { background: var(--bg-rail); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg, #FFFFFF); }
+  .btn.primary:hover { background: var(--accent-hover, #223D66); }
+  .btn.active-tab { background: var(--accent-soft); border-color: var(--accent-border, #D4DFEE); color: var(--accent); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  .inspector {
+    background: var(--bg-subtle, #FAF9F7); border-bottom: 1px solid var(--border);
+    padding: 6px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    font-size: 12px;
+  }
+  .swatch {
+    width: 16px; height: 16px; border-radius: 4px; border: 1px solid rgba(0,0,0,0.18); cursor: pointer;
+  }
+  input.mini, select.mini {
+    border: 1px solid var(--border-strong); border-radius: 5px; padding: 3px 7px;
+    font-size: 12px; background: var(--bg-card, #FFFFFF); color: var(--ink); outline: none;
+  }
+
+  .stage-wrap {
+    flex: 1; min-height: 0; position: relative; background: var(--bg-tray);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .canvas-scroll {
+    flex: 1; overflow: auto; display: flex; align-items: center; justify-content: center;
+    padding: 28px;
+  }
+  .artboard {
+    position: relative; background: #FFFFFF; border: 1px solid var(--border, #DFDCD5);
+    box-shadow: 0 2px 10px rgba(26, 26, 26, 0.06);
+    transform-origin: center center;
+  }
+  .artboard svg { display: block; cursor: default; }
+  .sel-overlay {
+    position: absolute; pointer-events: none;
+    border: 1.5px dashed var(--accent); background: rgba(43, 76, 126, 0.05);
+    border-radius: 3px;
+  }
+  .sel-tag {
+    position: absolute; top: -20px; left: -1px;
+    background: var(--accent); color: var(--accent-fg, #fff); font-size: 10.5px; padding: 1px 6px;
+    border-radius: 4px; font-family: "JetBrains Mono", monospace; white-space: nowrap;
+  }
+
+  .code-editor {
+    flex: 1; width: 100%; border: 0; outline: 0; resize: none; padding: 18px 22px;
+    background: var(--bg-editor, #FFFFFF); color: var(--ink); font-size: 12.5px; line-height: 1.6;
+  }
+
+  .ai-bar {
+    background: var(--bg-card, #FFFFFF); border-top: 1px solid var(--border-strong);
+    padding: 10px 14px; display: flex; flex-direction: column; gap: 7px; flex-shrink: 0;
+  }
+  .ai-row { display: flex; align-items: center; gap: 8px; }
+  .scope-chip {
+    font-size: 11px; padding: 2px 8px; border-radius: 4px;
+    background: var(--accent-soft); border: 1px solid var(--accent-border, #D4DFEE); color: var(--accent);
+    white-space: nowrap;
+  }
+  .ai-input {
+    flex: 1; border: 1px solid var(--border-strong); border-radius: 6px;
+    padding: 6px 10px; font-size: 12.5px; outline: none; background: var(--bg-input, #FDFCFB); color: var(--ink);
+  }
+  .ai-input:focus { border-color: var(--accent); background: var(--bg-card, #FFFFFF); }
+  .status-line {
+    font-size: 11.5px; color: var(--muted); display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .handoff-bar {
+    display: none; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 6px 14px; background: var(--accent-soft, #EEF3F9);
+    border-bottom: 1px solid var(--border); font-size: 12px; flex-wrap: wrap;
+  }
+  .handoff-meta {
+    display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1;
+  }
+  .handoff-pill {
+    padding: 1px 7px; border-radius: 999px;
+    background: var(--bg-card, #FFFFFF); border: 1px solid var(--accent-border, #D4DFEE);
+    color: var(--accent, #2B4C7E); font-size: 10.5px; font-weight: 600; white-space: nowrap;
+  }
+  .handoff-ref {
+    display: none; align-items: center; gap: 8px;
+  }
+  .handoff-thumb {
+    height: 28px; width: auto; max-width: 84px; object-fit: contain;
+    border-radius: 4px; border: 1px solid var(--border-strong); background: #fff;
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="rail">
+    <div style="display:flex; flex-direction:column; gap:6px;">
+      <div class="rail-head">
+        <span data-i18n="Figures (figures/)">Figures (figures/)</span>
+        <button id="new-btn" class="btn" style="padding:2px 7px; font-size:11px;" data-i18n="+ New">+ New</button>
+      </div>
+      <div id="new-panel" style="display:none; background:var(--bg-card, #fff); border:1px solid var(--border); border-radius:6px; padding:8px; flex-direction:column; gap:6px;">
+        <input id="new-name" class="mini mono" placeholder="method-fig.svg" />
+        <select id="new-tpl" class="mini"></select>
+        <button id="create-fig-btn" class="btn primary" style="justify-content:center;" data-i18n="Create SVG">Create SVG</button>
+      </div>
+      <div id="figure-list" style="display:flex; flex-direction:column; gap:2px;"></div>
+    </div>
+
+    <div style="border-top:1px solid var(--border); padding-top:10px; display:flex; flex-direction:column; gap:4px;">
+      <div class="rail-head"><span data-i18n="Semantic Layers">Semantic Layers</span></div>
+      <div id="layer-list" style="display:flex; flex-direction:column; gap:2px;"></div>
+    </div>
+  </aside>
+
+  <div id="rail-splitter" class="splitter" title="Drag to resize"></div>
+
+  <main class="main">
+    <div class="toolbar">
+      <div class="btn-row">
+        <span id="fig-name-label" class="mono" style="font-size:12.5px; font-weight:600;">—</span>
+        <span id="dirty-badge" style="display:none; font-size:11px; color:var(--warn-ink, #9A5B13);" data-i18n="· Unsaved">· Unsaved</span>
+      </div>
+
+      <div class="btn-row">
+        <button id="mode-canvas-btn" class="btn active-tab" data-i18n="Canvas">Canvas</button>
+        <button id="mode-code-btn" class="btn" data-i18n="SVG Code">SVG Code</button>
+        <button id="undo-btn" class="btn" title="Undo" data-i18n="Undo" data-i18n-title="Undo">Undo</button>
+        <button id="redo-btn" class="btn" title="Redo" data-i18n="Redo" data-i18n-title="Redo">Redo</button>
+        <button id="zoom-out-btn" class="btn">−</button>
+        <span id="zoom-label" class="mono" style="font-size:11.5px; min-width:40px; text-align:center;">100%</span>
+        <button id="zoom-in-btn" class="btn">+</button>
+      </div>
+
+      <div class="btn-row">
+        <span id="ext-toolbar-slot" class="btn-row"></span>
+        <button id="save-btn" class="btn" data-i18n="Save SVG">Save SVG</button>
+        <button id="export-btn" class="btn" data-i18n="Export Vector PDF">Export Vector PDF</button>
+        <button id="insert-btn" class="btn primary" data-i18n="Insert \includegraphics → Write">Insert \includegraphics → Write</button>
+      </div>
+    </div>
+
+    <!-- Linked Manuscript Round-Trip Strip -->
+    <div id="handoff-bar" class="handoff-bar">
+      <div class="handoff-meta">
+        <span class="handoff-pill" data-i18n="Linked to manuscript">Linked to manuscript</span>
+        <span id="handoff-loc" class="mono" style="font-size:11.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span>
+      </div>
+      <div id="handoff-ref" class="handoff-ref">
+        <img id="handoff-thumb" class="handoff-thumb" alt="" />
+        <span style="font-size:11px; color:var(--muted);" data-i18n="Reference Snapshot">Reference Snapshot</span>
+        <button id="handoff-create-svg-btn" type="button" class="btn primary" style="padding:3px 9px; font-size:11px;" data-i18n="Create Editable SVG">Create Editable SVG</button>
+      </div>
+      <button id="handoff-unlink-btn" type="button" class="btn" style="padding:3px 9px; font-size:11px;" data-i18n="Unlink">Unlink</button>
+    </div>
+
+    <!-- Contextual Node Inspector -->
+    <div id="inspector" class="inspector" style="display:none;">
+      <div class="btn-row">
+        <span class="mono" style="font-weight:600; color:var(--accent);" id="sel-id-label">#node</span>
+        <span style="color:var(--muted);" data-i18n="Fill:">Fill:</span>
+        <span class="swatch" data-fill="#FFFFFF" style="background:#FFFFFF;"></span>
+        <span class="swatch" data-fill="#F9F8F6" style="background:#F9F8F6;"></span>
+        <span class="swatch" data-fill="#EEF3F9" style="background:#EEF3F9;"></span>
+        <span class="swatch" data-fill="#ECFDF3" style="background:#ECFDF3;"></span>
+        <span class="swatch" data-fill="#FEF6E7" style="background:#FEF6E7;"></span>
+        <span style="color:var(--muted); margin-left:6px;" data-i18n="Stroke:">Stroke:</span>
+        <span class="swatch" data-stroke="#1A1A1A" style="background:#1A1A1A;"></span>
+        <span class="swatch" data-stroke="#2B4C7E" style="background:#2B4C7E;"></span>
+        <span class="swatch" data-stroke="#166534" style="background:#166534;"></span>
+        <span class="swatch" data-stroke="#9A5B13" style="background:#9A5B13;"></span>
+      </div>
+      <div class="btn-row">
+        <input id="node-text-input" class="mini" placeholder="Edit node label text…" data-i18n-placeholder="Edit node label text…" style="width:180px; display:none;" />
+        <span id="ext-element-slot" class="btn-row"></span>
+        <button id="delete-node-btn" class="btn" style="color:var(--status-error-fg, #B42318);" data-i18n="Delete Node">Delete Node</button>
+        <button id="deselect-btn" class="btn" data-i18n="Deselect (Esc)">Deselect (Esc)</button>
+      </div>
+    </div>
+
+    <div class="stage-wrap">
+      <div id="canvas-scroll" class="canvas-scroll">
+        <div id="artboard" class="artboard">
+          <div id="svg-host"></div>
+          <div id="sel-overlay" class="sel-overlay" style="display:none;">
+            <span id="sel-tag" class="sel-tag"></span>
+          </div>
+        </div>
+      </div>
+      <textarea id="code-editor" class="code-editor mono" style="display:none;" spellcheck="false"></textarea>
+    </div>
+
+    <!-- Floating ⌘K AI Vector Edit Bar -->
+    <form id="ai-form" class="ai-bar">
+      <div class="ai-row">
+        <span id="ai-scope" class="scope-chip mono">Whole Figure</span>
+        <input id="ai-input" class="ai-input" placeholder="Describe vector edit (e.g. 'Make this node wider and add a Softmax label' or 'Align boxes evenly')…" data-i18n-placeholder="Describe vector edit (e.g. 'Make this node wider and add a Softmax label' or 'Align boxes evenly')…" />
+        <button type="submit" id="ai-run-btn" class="btn primary" data-i18n="AI Edit">AI Edit</button>
+        <button type="button" id="ai-revert-btn" class="btn" style="display:none;" data-i18n="Revert AI">Revert AI</button>
+      </div>
+      <div class="status-line">
+        <div class="btn-row">
+          <button type="button" class="btn" data-quick="Apply a clean ICML academic palette (#2B4C7E slate-indigo, #1A1A1A charcoal, #F9F8F6 warm stone)" style="padding:2px 8px; font-size:11px;" data-i18n="Academic Palette">Academic Palette</button>
+          <button type="button" class="btn" data-quick="Align blocks cleanly on a uniform grid with consistent spacing and straight orthogonal arrows" style="padding:2px 8px; font-size:11px;" data-i18n="Align & Tidy">Align &amp; Tidy</button>
+          <button type="button" class="btn" data-quick="Add a concise vector legend at the bottom" style="padding:2px 8px; font-size:11px;" data-i18n="Add Legend">Add Legend</button>
+        </div>
+        <span id="status-msg" class="mono">Pure-vector SVG · Click node to select &amp; drag</span>
+      </div>
+    </form>
+  </main>
+</div>
+
+<script>
+(function () {
+  const BASE = "/api/p/vector-studio";
+  const state = {
+    figures: [],
+    templates: [],
+    activeName: null,
+    svg: "",
+    savedSvg: "",
+    history: [],
+    redoStack: [],
+    selectedId: null,
+    mode: "canvas",
+    zoom: 1,
+    preAiSvg: null,
+    dragging: null,
+    lastStatusRaw: "Pure-vector SVG · Click node to select & drag",
+    lastStatusError: false,
+    toolbarActions: [],
+    elementActions: [],
+    handoff: null,
+    handoffHasMatchedSvg: false,
+    initialized: false,
+  };
+  let pendingHandoffMessage = null;
+
+  const tx = (s) => (window.PaperPiI18n ? window.PaperPiI18n.tx(s) : s);
+
+  function renderTemplates() {
+    const tplSel = document.getElementById("new-tpl");
+    const prev = tplSel.value;
+    tplSel.innerHTML = state.templates
+      .map((t) => `<option value="${t.id}">${tx(t.name)}</option>`)
+      .join("");
+    if (prev) tplSel.value = prev;
+  }
+
+  const figListEl = document.getElementById("figure-list");
+  const layerListEl = document.getElementById("layer-list");
+  const svgHost = document.getElementById("svg-host");
+  const artboard = document.getElementById("artboard");
+  const selOverlay = document.getElementById("sel-overlay");
+  const selTag = document.getElementById("sel-tag");
+  const codeEditor = document.getElementById("code-editor");
+  const canvasScroll = document.getElementById("canvas-scroll");
+  const inspector = document.getElementById("inspector");
+  const nodeTextInput = document.getElementById("node-text-input");
+  const statusMsg = document.getElementById("status-msg");
+  const aiScope = document.getElementById("ai-scope");
+  const aiRevertBtn = document.getElementById("ai-revert-btn");
+
+  async function apiJson(url, init) {
+    const res = await fetch(url, init);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(data.error || "Request failed");
+      err.code = data.code;
+      throw err;
+    }
+    return data;
+  }
+
+  function setStatus(msg, isError) {
+    state.lastStatusRaw = msg;
+    state.lastStatusError = Boolean(isError);
+    statusMsg.textContent = tx(msg);
+    statusMsg.style.color = isError ? "#B42318" : "#6B6862";
+  }
+
+  function pushSvgChange(nextSvg, recordHistory = true) {
+    if (recordHistory && state.svg && nextSvg !== state.svg) {
+      state.history.push(state.svg);
+      if (state.history.length > 40) state.history.shift();
+      state.redoStack = [];
+    }
+    state.svg = nextSvg;
+    renderCanvas();
+    renderLayers();
+    updateToolbarState();
+  }
+
+  function serializeDomSvg() {
+    const svgEl = svgHost.querySelector("svg");
+    if (!svgEl) return state.svg;
+    return new XMLSerializer().serializeToString(svgEl);
+  }
+
+  function findSelectableNode(target) {
+    const svgEl = svgHost.querySelector("svg");
+    if (!svgEl || !target) return null;
+    let cur = target;
+    while (cur && cur !== svgEl) {
+      if (cur.id && cur.id !== "artboard-bg" && cur.id !== "bg") {
+        // Prefer semantic <g id="..."> parent if clicking a shape inside it
+        if (cur.parentElement && cur.parentElement.tagName.toLowerCase() === "g" && cur.parentElement.id) {
+          cur = cur.parentElement;
+        }
+        return cur;
+      }
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+
+  function updateSelectionOverlay() {
+    if (!state.selectedId || state.mode !== "canvas") {
+      selOverlay.style.display = "none";
+      inspector.style.display = "none";
+      aiScope.textContent = state.activeName
+        ? tx(`Whole: ${state.activeName}`)
+        : tx("Whole Figure");
+      return;
+    }
+    const svgEl = svgHost.querySelector("svg");
+    const node = svgEl ? svgEl.querySelector(`#${CSS.escape(state.selectedId)}`) : null;
+    if (!node) {
+      state.selectedId = null;
+      selOverlay.style.display = "none";
+      inspector.style.display = "none";
+      return;
+    }
+
+    const artRect = artboard.getBoundingClientRect();
+    const nodeRect = node.getBoundingClientRect();
+    const left = (nodeRect.left - artRect.left) / state.zoom;
+    const top = (nodeRect.top - artRect.top) / state.zoom;
+    const width = Math.max(12, nodeRect.width / state.zoom);
+    const height = Math.max(12, nodeRect.height / state.zoom);
+
+    selOverlay.style.display = "block";
+    selOverlay.style.left = `${left - 4}px`;
+    selOverlay.style.top = `${top - 4}px`;
+    selOverlay.style.width = `${width + 8}px`;
+    selOverlay.style.height = `${height + 8}px`;
+    selTag.textContent = `#${state.selectedId}`;
+
+    inspector.style.display = "flex";
+    document.getElementById("sel-id-label").textContent = `#${state.selectedId}`;
+    aiScope.textContent = tx(`Node: #${state.selectedId}`);
+
+    const textEl = node.tagName.toLowerCase() === "text" ? node : node.querySelector("text");
+    if (textEl) {
+      nodeTextInput.style.display = "inline-block";
+      nodeTextInput.value = textEl.textContent || "";
+    } else {
+      nodeTextInput.style.display = "none";
+    }
+  }
+
+  function renderCanvas() {
+    svgHost.innerHTML = state.svg || "";
+    codeEditor.value = state.svg || "";
+    artboard.style.transform = `scale(${state.zoom})`;
+    document.getElementById("zoom-label").textContent = `${Math.round(state.zoom * 100)}%`;
+
+    const svgEl = svgHost.querySelector("svg");
+    if (svgEl) {
+      svgEl.addEventListener("mousedown", (e) => {
+        if (e.button !== 0) return;
+        const picked = findSelectableNode(e.target);
+        if (!picked) {
+          state.selectedId = null;
+          updateSelectionOverlay();
+          renderLayers();
+          return;
+        }
+        state.selectedId = picked.id;
+        updateSelectionOverlay();
+        renderLayers();
+
+        // Parse existing translate(x, y) if present
+        const tf = picked.getAttribute("transform") || "";
+        const m = tf.match(/translate\(\s*([-0-9.]+)(?:[\s,]+([-0-9.]+))?\s*\)/);
+        const origX = m ? Number(m[1]) || 0 : 0;
+        const origY = m ? Number(m[2]) || 0 : 0;
+        state.dragging = {
+          id: picked.id,
+          startClientX: e.clientX,
+          startClientY: e.clientY,
+          origX,
+          origY,
+          moved: false,
+        };
+      });
+    }
+    requestAnimationFrame(updateSelectionOverlay);
+  }
+
+  window.addEventListener("mousemove", (e) => {
+    if (!state.dragging) return;
+    const dx = (e.clientX - state.dragging.startClientX) / state.zoom;
+    const dy = (e.clientY - state.dragging.startClientY) / state.zoom;
+    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) state.dragging.moved = true;
+    const svgEl = svgHost.querySelector("svg");
+    const node = svgEl?.querySelector(`#${CSS.escape(state.dragging.id)}`);
+    if (!node) return;
+    const nx = Math.round(state.dragging.origX + dx);
+    const ny = Math.round(state.dragging.origY + dy);
+    const prevTf = (node.getAttribute("transform") || "").replace(/translate\([^)]*\)\s*/g, "").trim();
+    node.setAttribute("transform", `translate(${nx}, ${ny})${prevTf ? " " + prevTf : ""}`);
+    updateSelectionOverlay();
+  });
+
+  window.addEventListener("mouseup", () => {
+    if (!state.dragging) return;
+    const moved = state.dragging.moved;
+    state.dragging = null;
+    if (moved) {
+      pushSvgChange(serializeDomSvg(), true);
+    }
+  });
+
+  function renderLayers() {
+    layerListEl.innerHTML = "";
+    const svgEl = svgHost.querySelector("svg");
+    if (!svgEl) return;
+    const nodes = [...svgEl.querySelectorAll("g[id], rect[id], circle[id], path[id], text[id]")];
+    const seen = new Set();
+    for (const el of nodes) {
+      if (!el.id || el.id === "artboard-bg" || el.id === "bg" || seen.has(el.id)) continue;
+      if (el.parentElement && el.parentElement.tagName.toLowerCase() === "defs") continue;
+      seen.add(el.id);
+      const btn = document.createElement("button");
+      btn.className = "item-btn" + (state.selectedId === el.id ? " active" : "");
+      const lbl = el.getAttribute("data-label") || el.id;
+      btn.innerHTML = `<span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${lbl}</span><span class="mono" style="font-size:10px; opacity:0.7;">#${el.id}</span>`;
+      btn.onclick = () => {
+        state.selectedId = el.id;
+        updateSelectionOverlay();
+        renderLayers();
+      };
+      layerListEl.appendChild(btn);
+    }
+  }
+
+  function renderFigureList() {
+    figListEl.innerHTML = "";
+    for (const fig of state.figures) {
+      const btn = document.createElement("button");
+      btn.className = "item-btn mono" + (state.activeName === fig.name ? " active" : "");
+      btn.innerHTML = `<span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${fig.name}</span>${fig.hasPdf ? `<span class="dot-ok" title="${tx("Vector PDF exported")}"></span>` : ""}`;
+      btn.onclick = () => loadFigure(fig.name);
+      figListEl.appendChild(btn);
+    }
+  }
+
+  function updateToolbarState() {
+    document.getElementById("fig-name-label").textContent = state.activeName || "—";
+    document.getElementById("dirty-badge").style.display =
+      state.svg !== state.savedSvg ? "inline" : "none";
+    document.getElementById("undo-btn").disabled = state.history.length === 0;
+    document.getElementById("redo-btn").disabled = state.redoStack.length === 0;
+    aiRevertBtn.style.display = state.preAiSvg ? "inline-flex" : "none";
+  }
+
+  async function loadFigure(name) {
+    const data = await apiJson(`${BASE}/figures/${encodeURIComponent(name)}`);
+    state.activeName = data.name;
+    state.svg = data.svg;
+    state.savedSvg = data.svg;
+    state.history = [];
+    state.redoStack = [];
+    state.selectedId = null;
+    state.preAiSvg = null;
+    renderFigureList();
+    renderCanvas();
+    renderLayers();
+    updateToolbarState();
+    setStatus(data.hasPdf ? `Loaded ${data.name} · PDF ready at ${data.pdfRelPath}` : `Loaded ${data.name}`);
+  }
+
+  async function loadExternalSlots() {
+    try {
+      const [barRes, elRes] = await Promise.all([
+        fetch("/api/slots/figures.toolbar-actions").then((r) => r.json()),
+        fetch("/api/slots/figures.element-actions").then((r) => r.json()),
+      ]);
+      state.toolbarActions = Array.isArray(barRes.contributions) ? barRes.contributions : [];
+      state.elementActions = Array.isArray(elRes.contributions) ? elRes.contributions : [];
+    } catch {
+      state.toolbarActions = [];
+      state.elementActions = [];
+    }
+    renderExternalSlots();
+  }
+
+  function renderExternalSlots() {
+    const barHost = document.getElementById("ext-toolbar-slot");
+    barHost.innerHTML = "";
+    for (const item of state.toolbarActions) {
+      const data = item.data || {};
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn";
+      btn.textContent = tx(data.label || item.id);
+      if (data.tooltip) btn.title = tx(data.tooltip);
+      btn.onclick = async () => {
+        if (!data.route) return;
+        try {
+          const out = await apiJson(data.route, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              name: state.activeName,
+              svg: state.svg,
+              selectedElementId: state.selectedId,
+            }),
+          });
+          if (typeof out.svg === "string" && out.svg.includes("<svg")) {
+            pushSvgChange(out.svg, true);
+          }
+          if (out.message) setStatus(out.message);
+        } catch (err) {
+          setStatus(err.message || "Action failed", true);
+        }
+      };
+      barHost.appendChild(btn);
+    }
+
+    const elHost = document.getElementById("ext-element-slot");
+    elHost.innerHTML = "";
+    for (const item of state.elementActions) {
+      const data = item.data || {};
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn";
+      btn.textContent = tx(data.label || item.id);
+      if (data.tooltip) btn.title = tx(data.tooltip);
+      btn.onclick = async () => {
+        if (!data.route || !state.selectedId) return;
+        const svgEl = svgHost.querySelector("svg");
+        const selNode = svgEl ? svgEl.querySelector(`#${CSS.escape(state.selectedId)}`) : null;
+        try {
+          const out = await apiJson(data.route, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              name: state.activeName,
+              svg: state.svg,
+              selectedElementId: state.selectedId,
+              selectedOuterHtml: selNode ? selNode.outerHTML : undefined,
+            }),
+          });
+          if (typeof out.svg === "string" && out.svg.includes("<svg")) {
+            pushSvgChange(out.svg, true);
+          }
+          if (out.message) setStatus(out.message);
+        } catch (err) {
+          setStatus(err.message || "Action failed", true);
+        }
+      };
+      elHost.appendChild(btn);
+    }
+  }
+
+  async function init() {
+    const [figsRes, tplRes] = await Promise.all([
+      apiJson(`${BASE}/figures`),
+      apiJson(`${BASE}/templates`),
+      loadExternalSlots(),
+    ]);
+    state.figures = figsRes.figures || [];
+    state.templates = tplRes.templates || [];
+    renderTemplates();
+    renderFigureList();
+    if (state.figures[0]) {
+      await loadFigure(state.figures[0].name);
+    }
+    state.initialized = true;
+    renderHandoffBar();
+    window.parent.postMessage({ type: "paperpi:handoff-ready" }, window.location.origin);
+    if (pendingHandoffMessage) {
+      const queued = pendingHandoffMessage;
+      pendingHandoffMessage = null;
+      await applyHandoff(queued);
+    }
+  }
+
+  function deriveSuggestedSvgName(payload) {
+    let base = "";
+    if (payload && payload.resolvedSvgPath) {
+      const seg = String(payload.resolvedSvgPath).replace(/^figures\//i, "").split("/").pop();
+      if (seg) base = seg.endsWith(".svg") ? seg : `${seg.replace(/\.[^.]+$/, "")}.svg`;
+    }
+    if (!base) {
+      const gPath = payload?.element?.meta?.graphicsPaths?.[0];
+      if (gPath) {
+        const rawBase = String(gPath).split("/").pop().replace(/\.[^.]+$/, "");
+        const clean = rawBase.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
+        if (clean) base = `${clean}.svg`;
+      }
+    }
+    if (!base) {
+      const page = payload?.page || 1;
+      const line = payload?.element?.startLine || 1;
+      base = `fig-p${page}-L${line}.svg`;
+    }
+    const stem = base.replace(/\.svg$/i, "");
+    let candidate = `${stem}.svg`;
+    let n = 2;
+    while (state.figures.some((f) => f.name === candidate)) {
+      candidate = `${stem}-${n++}.svg`;
+    }
+    return candidate;
+  }
+
+  function buildRoundTripLatex(latexSource, res) {
+    const src = String(latexSource || "");
+    if (/\\includegraphics(?:\[[^\]]*\])?\{[^}]+\}/.test(src)) {
+      return src.replace(
+        /(\\includegraphics(?:\[[^\]]*\])?\{)[^}]+(\})/,
+        (_m, prefix, suffix) => `${prefix}${res.pdfPath}${suffix}`,
+      );
+    }
+    if (/\\begin\{tikzpicture\}[\s\S]*?\\end\{tikzpicture\}/.test(src)) {
+      return src.replace(
+        /\\begin\{tikzpicture\}[\s\S]*?\\end\{tikzpicture\}/,
+        () => `\\includegraphics[width=\\linewidth]{${res.pdfPath}}`,
+      );
+    }
+    return res.latexSnippet;
+  }
+
+  function renderHandoffBar() {
+    const bar = document.getElementById("handoff-bar");
+    const loc = document.getElementById("handoff-loc");
+    const refBox = document.getElementById("handoff-ref");
+    const thumb = document.getElementById("handoff-thumb");
+    const insertBtn = document.getElementById("insert-btn");
+    const h = state.handoff;
+    if (!h) {
+      bar.style.display = "none";
+      insertBtn.textContent = tx("Insert \\includegraphics → Write");
+      return;
+    }
+    bar.style.display = "flex";
+    const startLine = h.element?.startLine ?? 1;
+    const endLine = h.element?.endLine ?? startLine;
+    loc.textContent = `${h.file} (L${startLine}-${endLine})`;
+    insertBtn.textContent = tx("Update in Manuscript → Write");
+
+    if (!state.handoffHasMatchedSvg) {
+      refBox.style.display = "flex";
+      if (h.snapshotDataUrl) {
+        thumb.src = h.snapshotDataUrl;
+        thumb.style.display = "block";
+      } else {
+        thumb.removeAttribute("src");
+        thumb.style.display = "none";
+      }
+    } else {
+      refBox.style.display = "none";
+    }
+  }
+
+  async function applyHandoff(payload) {
+    state.handoff = payload;
+    state.handoffHasMatchedSvg = false;
+    let matchedName = null;
+    if (payload.resolvedSvgPath) {
+      const baseName = String(payload.resolvedSvgPath)
+        .replace(/^figures\//i, "")
+        .split("/")
+        .pop();
+      if (baseName) {
+        let match = state.figures.find(
+          (f) => f.name === baseName || f.name.toLowerCase() === baseName.toLowerCase(),
+        );
+        if (!match) {
+          const figsRes = await apiJson(`${BASE}/figures`).catch(() => ({ figures: [] }));
+          if (Array.isArray(figsRes.figures)) {
+            state.figures = figsRes.figures;
+            match = state.figures.find(
+              (f) => f.name === baseName || f.name.toLowerCase() === baseName.toLowerCase(),
+            );
+          }
+        }
+        if (match) matchedName = match.name;
+      }
+    }
+    if (matchedName) {
+      state.handoffHasMatchedSvg = true;
+      await loadFigure(matchedName);
+      setStatus(
+        `Loaded linked figure: ${matchedName} ← ${payload.file} (L${payload.element.startLine}-${payload.element.endLine})`,
+      );
+    } else {
+      setStatus("No linked SVG found for this figure — reference snapshot loaded");
+    }
+    renderHandoffBar();
+  }
+
+  window.addEventListener("message", (ev) => {
+    if (ev.origin !== window.location.origin) return;
+    const data = ev.data;
+    if (!data || data.type !== "paperpi:handoff" || !data.payload) return;
+    if (!state.initialized) {
+      pendingHandoffMessage = data.payload;
+      return;
+    }
+    void applyHandoff(data.payload).catch((e) => setStatus(e.message, true));
+  });
+
+  document.getElementById("handoff-create-svg-btn").onclick = async () => {
+    if (!state.handoff) return;
+    const suggestedName = deriveSuggestedSvgName(state.handoff);
+    const templateId = state.templates[0]?.id;
+    try {
+      const res = await apiJson(`${BASE}/figures`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: suggestedName, templateId }),
+      });
+      state.figures = res.figures || state.figures;
+      state.handoffHasMatchedSvg = true;
+      const createdName = res.figure?.name || res.name || suggestedName;
+      await loadFigure(createdName);
+      renderHandoffBar();
+      window.parent.postMessage({ type: "paperpi:refresh" }, window.location.origin);
+      setStatus(
+        `Loaded linked figure: ${createdName} ← ${state.handoff.file} (L${state.handoff.element.startLine}-${state.handoff.element.endLine})`,
+      );
+    } catch (e) {
+      setStatus(e.message, true);
+    }
+  };
+
+  document.getElementById("handoff-unlink-btn").onclick = () => {
+    state.handoff = null;
+    state.handoffHasMatchedSvg = false;
+    renderHandoffBar();
+  };
+
+  // Toolbar actions
+  document.getElementById("mode-canvas-btn").onclick = () => {
+    state.mode = "canvas";
+    if (codeEditor.value !== state.svg) pushSvgChange(codeEditor.value, true);
+    canvasScroll.style.display = "flex";
+    codeEditor.style.display = "none";
+    document.getElementById("mode-canvas-btn").classList.add("active-tab");
+    document.getElementById("mode-code-btn").classList.remove("active-tab");
+    updateSelectionOverlay();
+  };
+  document.getElementById("mode-code-btn").onclick = () => {
+    state.mode = "code";
+    canvasScroll.style.display = "none";
+    codeEditor.style.display = "block";
+    document.getElementById("mode-code-btn").classList.add("active-tab");
+    document.getElementById("mode-canvas-btn").classList.remove("active-tab");
+    updateSelectionOverlay();
+  };
+  codeEditor.oninput = () => {
+    state.svg = codeEditor.value;
+    updateToolbarState();
+  };
+
+  document.getElementById("undo-btn").onclick = () => {
+    if (state.history.length === 0) return;
+    state.redoStack.push(state.svg);
+    const prev = state.history.pop();
+    pushSvgChange(prev, false);
+  };
+  document.getElementById("redo-btn").onclick = () => {
+    if (state.redoStack.length === 0) return;
+    state.history.push(state.svg);
+    const next = state.redoStack.pop();
+    pushSvgChange(next, false);
+  };
+  document.getElementById("zoom-out-btn").onclick = () => {
+    state.zoom = Math.max(0.5, +(state.zoom - 0.1).toFixed(2));
+    renderCanvas();
+  };
+  document.getElementById("zoom-in-btn").onclick = () => {
+    state.zoom = Math.min(2.0, +(state.zoom + 0.1).toFixed(2));
+    renderCanvas();
+  };
+
+  async function saveCurrentSvg() {
+    if (!state.activeName) return;
+    await apiJson(`${BASE}/figures/${encodeURIComponent(state.activeName)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ svg: state.svg }),
+    });
+    state.savedSvg = state.svg;
+    updateToolbarState();
+    window.parent.postMessage({ type: "paperpi:refresh" }, "*");
+    setStatus(`Saved ${state.activeName}`);
+  }
+
+  async function exportVectorPdf() {
+    if (!state.activeName) return null;
+    const res = await apiJson(
+      `${BASE}/figures/${encodeURIComponent(state.activeName)}/export-pdf`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ svg: state.svg }),
+      },
+    );
+    state.savedSvg = state.svg;
+    state.figures = res.figures || state.figures;
+    renderFigureList();
+    updateToolbarState();
+    window.parent.postMessage({ type: "paperpi:refresh" }, "*");
+    setStatus(`Exported pure-vector PDF (${res.pdfPath}, ${res.bytes} bytes)`);
+    return res;
+  }
+
+  document.getElementById("save-btn").onclick = () => saveCurrentSvg().catch((e) => setStatus(e.message, true));
+  document.getElementById("export-btn").onclick = () => exportVectorPdf().catch((e) => setStatus(e.message, true));
+  document.getElementById("insert-btn").onclick = async () => {
+    try {
+      const res = await exportVectorPdf();
+      if (!res) return;
+      if (state.handoff) {
+        const h = state.handoff;
+        const newSnippet = buildRoundTripLatex(h.latexSource, res);
+        window.parent.postMessage(
+          {
+            type: "paperpi:replace-tex",
+            file: h.file,
+            startLine: h.element.startLine,
+            endLine: h.element.endLine,
+            expectedSnippet: h.latexSource,
+            newSnippet,
+            elementKind: h.element.kind,
+            fingerprint: h.element.fingerprint,
+            navigateToWrite: true,
+          },
+          window.location.origin,
+        );
+        setStatus(
+          `Updated ${h.file} (L${h.element.startLine}-${h.element.endLine}) with ${res.pdfPath}`,
+        );
+        return;
+      }
+      window.parent.postMessage({
+        type: "paperpi:insert-tex",
+        file: "sections/03-method.tex",
+        snippet: res.latexSnippet,
+        navigateToWrite: true,
+      }, "*");
+    } catch (e) {
+      setStatus(e.message, true);
+    }
+  };
+
+  // New figure creation
+  document.getElementById("new-btn").onclick = () => {
+    const p = document.getElementById("new-panel");
+    p.style.display = p.style.display === "none" ? "flex" : "none";
+  };
+  document.getElementById("create-fig-btn").onclick = async () => {
+    const name = document.getElementById("new-name").value.trim() || `figure-${Date.now()}.svg`;
+    const templateId = document.getElementById("new-tpl").value;
+    try {
+      const res = await apiJson(`${BASE}/figures`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, templateId }),
+      });
+      state.figures = res.figures || [];
+      document.getElementById("new-panel").style.display = "none";
+      document.getElementById("new-name").value = "";
+      await loadFigure(res.name);
+      window.parent.postMessage({ type: "paperpi:refresh" }, "*");
+    } catch (e) {
+      setStatus(e.message, true);
+    }
+  };
+
+  // Inspector controls
+  document.querySelectorAll("[data-fill]").forEach((el) => {
+    el.onclick = () => {
+      if (!state.selectedId) return;
+      const svgEl = svgHost.querySelector("svg");
+      const node = svgEl?.querySelector(`#${CSS.escape(state.selectedId)}`);
+      const shape = node?.matches("rect,circle,ellipse,polygon,path")
+        ? node
+        : node?.querySelector("rect,circle,ellipse,polygon");
+      if (shape) {
+        shape.setAttribute("fill", el.dataset.fill);
+        pushSvgChange(serializeDomSvg(), true);
+      }
+    };
+  });
+  document.querySelectorAll("[data-stroke]").forEach((el) => {
+    el.onclick = () => {
+      if (!state.selectedId) return;
+      const svgEl = svgHost.querySelector("svg");
+      const node = svgEl?.querySelector(`#${CSS.escape(state.selectedId)}`);
+      const targets = node?.matches("rect,circle,ellipse,polygon,path,line")
+        ? [node]
+        : [...(node?.querySelectorAll("rect,circle,ellipse,polygon,path,line") || [])];
+      for (const t of targets) t.setAttribute("stroke", el.dataset.stroke);
+      if (targets.length > 0) pushSvgChange(serializeDomSvg(), true);
+    };
+  });
+  nodeTextInput.onchange = () => {
+    if (!state.selectedId) return;
+    const svgEl = svgHost.querySelector("svg");
+    const node = svgEl?.querySelector(`#${CSS.escape(state.selectedId)}`);
+    const textEl = node?.tagName.toLowerCase() === "text" ? node : node?.querySelector("text");
+    if (textEl) {
+      textEl.textContent = nodeTextInput.value;
+      pushSvgChange(serializeDomSvg(), true);
+    }
+  };
+  document.getElementById("delete-node-btn").onclick = () => {
+    if (!state.selectedId) return;
+    const svgEl = svgHost.querySelector("svg");
+    const node = svgEl?.querySelector(`#${CSS.escape(state.selectedId)}`);
+    if (node) {
+      node.remove();
+      state.selectedId = null;
+      pushSvgChange(serializeDomSvg(), true);
+    }
+  };
+  document.getElementById("deselect-btn").onclick = () => {
+    state.selectedId = null;
+    updateSelectionOverlay();
+    renderLayers();
+  };
+
+  // AI Vector Edit
+  async function runAiEdit(instructionText) {
+    if (!state.activeName || !instructionText.trim()) return;
+    const btn = document.getElementById("ai-run-btn");
+    btn.disabled = true;
+    btn.textContent = tx("Editing…");
+    setStatus("Running Pi AI vector edit…");
+
+    const svgEl = svgHost.querySelector("svg");
+    const selNode =
+      state.selectedId && svgEl
+        ? svgEl.querySelector(`#${CSS.escape(state.selectedId)}`)
+        : null;
+
+    try {
+      const res = await apiJson(
+        `${BASE}/figures/${encodeURIComponent(state.activeName)}/ai-edit`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            instruction: instructionText,
+            svg: state.svg,
+            selectedElementId: selNode ? state.selectedId : undefined,
+            selectedOuterHtml: selNode ? selNode.outerHTML : undefined,
+          }),
+        },
+      );
+      state.preAiSvg = state.svg;
+      pushSvgChange(res.svg, true);
+      setStatus(
+        selNode
+          ? `AI updated node #${state.selectedId}. Review & Save or Revert.`
+          : `AI updated ${state.activeName}. Review & Save or Revert.`,
+      );
+    } catch (err) {
+      if (err.code === "NO_API_KEY") {
+        setStatus("No API key configured — open Extensions → Models to configure.", true);
+        window.parent.postMessage({ type: "paperpi:open-models" }, "*");
+      } else {
+        setStatus(err.message, true);
+      }
+    } finally {
+      btn.disabled = false;
+      btn.textContent = tx("AI Edit");
+    }
+  }
+
+  document.getElementById("ai-form").onsubmit = (e) => {
+    e.preventDefault();
+    runAiEdit(document.getElementById("ai-input").value);
+  };
+  document.querySelectorAll("[data-quick]").forEach((btn) => {
+    btn.onclick = () => {
+      document.getElementById("ai-input").value = btn.dataset.quick;
+      runAiEdit(btn.dataset.quick);
+    };
+  });
+  aiRevertBtn.onclick = () => {
+    if (!state.preAiSvg) return;
+    const prev = state.preAiSvg;
+    state.preAiSvg = null;
+    pushSvgChange(prev, true);
+    setStatus("Reverted last AI edit.");
+  };
+
+  window.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      document.getElementById("ai-input").focus();
+    } else if (e.key === "Escape" && state.selectedId) {
+      state.selectedId = null;
+      updateSelectionOverlay();
+      renderLayers();
+    }
+  });
+
+  const es = new EventSource("/api/events");
+  es.onmessage = (ev) => {
+    try {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === "plugins:updated") {
+        void apiJson(`${BASE}/templates`).then((tplRes) => {
+          state.templates = tplRes.templates || [];
+          renderTemplates();
+        }).catch(() => {});
+        void loadExternalSlots();
+      } else if (msg.type === "figures:changed") {
+        void apiJson(`${BASE}/figures`).then((figsRes) => {
+          state.figures = figsRes.figures || [];
+          renderFigureList();
+        }).catch(() => {});
+      }
+    } catch {}
+  };
+
+  window.PaperPiI18n?.onChange(() => {
+    renderTemplates();
+    renderFigureList();
+    renderExternalSlots();
+    renderHandoffBar();
+    updateSelectionOverlay();
+    statusMsg.textContent = tx(state.lastStatusRaw);
+    statusMsg.style.color = state.lastStatusError ? "#B42318" : "#6B6862";
+  });
+  window.PaperPiI18n?.ready();
+  window.PaperPiTheme?.ready();
+  init().catch((e) => setStatus(e.message, true));
+
+  (function initSplitter() {
+    const rail = document.querySelector(".rail");
+    const splitter = document.getElementById("rail-splitter");
+    if (!rail || !splitter) return;
+    const KEY = "paperpi.pane.vec.left";
+    try {
+      const saved = Number(localStorage.getItem(KEY));
+      if (Number.isFinite(saved) && saved >= 165 && saved <= 420) {
+        rail.style.width = saved + "px";
+      }
+    } catch {}
+    splitter.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      splitter.classList.add("dragging");
+      let lastX = e.clientX;
+      let width = rail.getBoundingClientRect().width;
+      const move = (ev) => {
+        const dx = ev.clientX - lastX;
+        lastX = ev.clientX;
+        width = Math.max(165, Math.min(420, width + dx));
+        rail.style.width = width + "px";
+      };
+      const stop = () => {
+        splitter.classList.remove("dragging");
+        try { localStorage.setItem(KEY, String(Math.round(width))); } catch {}
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", stop);
+        window.removeEventListener("pointercancel", stop);
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", stop);
+      window.addEventListener("pointercancel", stop);
+    });
+    splitter.addEventListener("dblclick", () => {
+      rail.style.width = "220px";
+      try { localStorage.setItem(KEY, "220"); } catch {}
+    });
+  })();
+})();
+</script>
+</body>
+</html>

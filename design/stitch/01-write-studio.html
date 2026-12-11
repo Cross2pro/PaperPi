@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>PaperPi — icml2026-sparse-routing</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;1,400&amp;family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#2B4C7E",
+            "background-light": "#f6f7f8",
+            "background-dark": "#14181e",
+          },
+          fontFamily: {
+            "display": ["Public Sans"]
+          },
+          borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px"},
+        },
+      },
+    }
+  </script>
+<style>
+    :root {
+      --bg-chrome: #F9F8F6;
+      --bg-editor: #FFFFFF;
+      --bg-sidebar: #F3F1EC;
+      --bg-tray: #EFECE6;
+      --border-hairline: #E7E5E0;
+      --border-popover: #D6D3CC;
+      --ink-primary: #1A1A1A;
+      --ink-secondary: #6B6862;
+      --diff-add-bg: #ECFDF3;
+      --diff-add-ink: #166534;
+      --diff-del-bg: #FDECEC;
+      --diff-del-ink: #B42318;
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg-chrome);
+      color: var(--ink-primary);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    .font-mono-code {
+      font-family: 'JetBrains Mono', monospace;
+      font-variant-ligatures: none;
+    }
+
+    .font-serif-paper {
+      font-family: 'Newsreader', Georgia, serif;
+    }
+
+    .material-symbols-outlined {
+      font-family: 'Material Symbols Outlined';
+      font-weight: 400;
+      font-style: normal;
+      font-size: 16px;
+      line-height: 1;
+      letter-spacing: normal;
+      text-transform: none;
+      display: inline-block;
+      white-space: nowrap;
+      word-wrap: normal;
+      direction: ltr;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #DFDDD6;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #C9C6BE;
+    }
+
+    /* LaTeX syntax highlighting */
+    .tok-cmd { color: #2B4C7E; font-weight: 500; }
+    .tok-env { color: #6B4C9A; }
+    .tok-math { color: #9A5B13; }
+    .tok-brace { color: #8A867E; }
+    .tok-comment { color: #8A867E; font-style: italic; }
+  </style>
+</head>
+<body class="h-screen w-screen overflow-hidden flex flex-col select-none">
+<!-- Ultra-thin 40px TopNavBar -->
+<header class="docked full-width top-0 h-10 flex items-center justify-between w-full px-3 shrink-0 z-20" style="background-color: var(--bg-chrome); border-bottom: 1px solid var(--border-hairline);">
+<!-- Left: Brand mark & workspace breadcrumb -->
+<div class="flex items-center gap-2.5 min-w-0">
+<div class="flex items-center gap-1.5">
+<span class="font-serif-paper text-base font-semibold text-primary leading-none">π</span>
+<span class="text-sm font-semibold tracking-tight" style="color: var(--ink-primary);">PaperPi</span>
+</div>
+<span class="text-xs" style="color: #C4C0B8;">/</span>
+<span class="text-xs font-medium truncate" style="color: var(--ink-secondary);">icml2026-sparse-routing</span>
+</div>
+<!-- Center: Segmented mode tabs -->
+<nav aria-label="Workspace modes" class="flex items-center gap-6 h-full">
+<button class="mode-tab h-full flex items-center text-xs text-primary font-medium border-b-2 border-primary pb-0.5 transition-colors duration-150" data-mode="Write">
+        Write
+      </button>
+<button class="mode-tab h-full flex items-center text-xs transition-colors duration-150 hover:text-primary" data-mode="Read" style="color: var(--ink-secondary);">
+        Read
+      </button>
+<button class="mode-tab h-full flex items-center text-xs transition-colors duration-150 hover:text-primary" data-mode="Extensions" style="color: var(--ink-secondary);">
+        Extensions
+      </button>
+</nav>
+<!-- Right: Tectonic status pill, panel toggles, Pi button -->
+<div class="flex items-center gap-2">
+<div class="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium" style="background-color: var(--bg-sidebar); border: 1px solid var(--border-hairline); color: var(--ink-secondary);">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-600 inline-block"></span>
+<span>Tectonic · 0.7s</span>
+<span class="material-symbols-outlined text-[13px] ml-0.5" data-icon="refresh">refresh</span>
+</div>
+<div class="flex items-center gap-0.5 ml-1">
+<button class="p-1 rounded transition-colors duration-150 hover:bg-[#EAE7E0]" id="toggle-left-btn" style="color: var(--ink-secondary);" title="Toggle Sidebar">
+<span class="material-symbols-outlined" data-icon="dock_to_left">dock_to_left</span>
+</button>
+<button class="p-1 rounded transition-colors duration-150 hover:bg-[#EAE7E0]" id="toggle-right-btn" style="color: var(--ink-secondary);" title="Toggle PDF Preview">
+<span class="material-symbols-outlined" data-icon="dock_to_right">dock_to_right</span>
+</button>
+</div>
+<button class="px-2.5 py-1 rounded text-xs font-medium bg-primary text-white hover:opacity-95 transition-opacity duration-150">
+        Pi
+      </button>
+</div>
+</header>
+<!-- Three-Column Workspace -->
+<main class="flex-1 flex min-h-0 w-full overflow-hidden">
+<!-- 1. Left Collapsible Rail (200px, #F3F1EC) -->
+<aside class="w-[200px] shrink-0 h-full flex flex-col justify-between py-3 px-2 overflow-y-auto transition-all duration-150" id="left-sidebar" style="background-color: var(--bg-sidebar); border-right: 1px solid var(--border-hairline);">
+<div>
+<!-- Sidebar Header -->
+<div class="px-2 pb-2.5 mb-2 flex items-center justify-between" style="border-bottom: 1px solid var(--border-hairline);">
+<div>
+<div class="text-xs font-semibold" style="color: var(--ink-primary);">Manuscript</div>
+<div class="text-[11px] font-mono-code" style="color: var(--ink-secondary);">main.tex</div>
+</div>
+<span class="material-symbols-outlined text-[15px]" data-icon="folder_open" style="color: var(--ink-secondary);">folder_open</span>
+</div>
+<!-- File Tree -->
+<div class="space-y-0.5 text-xs">
+<button class="file-item w-full flex items-center gap-1.5 px-2 py-1 rounded text-left transition-colors duration-150 hover:bg-[#E8E5DE]" style="color: var(--ink-secondary);">
+<span class="material-symbols-outlined text-[14px]">description</span>
+<span class="font-mono-code text-[11px]">main.tex</span>
+</button>
+<!-- Expanded sections/ folder -->
+<div>
+<button class="w-full flex items-center gap-1.5 px-2 py-1 rounded text-left transition-colors duration-150 hover:bg-[#E8E5DE]" style="color: var(--ink-primary);">
+<span class="material-symbols-outlined text-[14px]">keyboard_arrow_down</span>
+<span class="font-mono-code text-[11px] font-medium">sections/</span>
+</button>
+<div class="pl-4 space-y-0.5 mt-0.5">
+<button class="file-item w-full flex items-center gap-1.5 px-2 py-1 rounded text-left bg-white font-medium text-primary" style="border: 1px solid var(--border-hairline);">
+<span class="w-1.5 h-1.5 rounded-full bg-primary shrink-0"></span>
+<span class="font-mono-code text-[11px] truncate">01-intro.tex</span>
+</button>
+<button class="file-item w-full flex items-center gap-1.5 px-2 py-1 rounded text-left transition-colors duration-150 hover:bg-[#E8E5DE]" style="color: var(--ink-secondary);">
+<span class="w-1.5 h-1.5 rounded-full bg-transparent shrink-0"></span>
+<span class="font-mono-code text-[11px] truncate">02-related.tex</span>
+</button>
+<button class="file-item w-full flex items-center gap-1.5 px-2 py-1 rounded text-left transition-colors duration-150 hover:bg-[#E8E5DE]" style="color: var(--ink-secondary);">
+<span class="w-1.5 h-1.5 rounded-full bg-transparent shrink-0"></span>
+<span class="font-mono-code text-[11px] truncate">03-method.tex</span>
+</button>
+</div>
+</div>
+<button class="file-item w-full flex items-center gap-1.5 px-2 py-1 rounded text-left transition-colors duration-150 hover:bg-[#E8E5DE]" style="color: var(--ink-secondary);">
+<span class="material-symbols-outlined text-[14px]">book</span>
+<span class="font-mono-code text-[11px]">references.bib</span>
+</button>
+<button class="file-item w-full flex items-center gap-1.5 px-2 py-1 rounded text-left transition-colors duration-150 hover:bg-[#E8E5DE]" style="color: var(--ink-secondary);">
+<span class="material-symbols-outlined text-[14px]">image</span>
+<span class="font-mono-code text-[11px] truncate">figures/arch.pdf</span>
+</button>
+</div>
+</div>
+<!-- Quiet Bottom Outline List -->
+<div class="pt-3 mt-4" style="border-top: 1px solid var(--border-hairline);">
+<div class="px-2 pb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider" style="color: var(--ink-secondary);">
+<span class="material-symbols-outlined text-[13px]" data-icon="format_list_bulleted">format_list_bulleted</span>
+<span>Outline</span>
+</div>
+<div class="space-y-0.5 text-[11px]">
+<button class="w-full text-left px-2 py-1 rounded font-medium text-primary bg-[#EAE7E0]/60">
+            1. Introduction
+          </button>
+<button class="w-full text-left px-2 py-1 rounded transition-colors duration-150 hover:bg-[#E8E5DE]" style="color: var(--ink-secondary);">
+            2. Related Work
+          </button>
+<button class="w-full text-left px-2 py-1 rounded transition-colors duration-150 hover:bg-[#E8E5DE]" style="color: var(--ink-secondary);">
+            3. Method
+          </button>
+</div>
+</div>
+</aside>
+<!-- 2. Center LaTeX Editor (46% width, #FFFFFF) -->
+<section class="w-[46%] flex-1 min-w-0 h-full flex flex-col overflow-y-auto select-text" id="editor-pane" style="background-color: var(--bg-editor); border-right: 1px solid var(--border-hairline);">
+<!-- Subtle Editor File Tab -->
+<div class="h-8 px-4 flex items-center justify-between shrink-0" style="border-bottom: 1px solid var(--border-hairline);">
+<div class="flex items-center gap-2 text-xs">
+<span class="font-mono-code font-medium" style="color: var(--ink-primary);">sections/01-intro.tex</span>
+<span class="text-[11px]" style="color: var(--ink-secondary);">— Line 26</span>
+</div>
+<span class="text-[11px] font-mono-code" style="color: var(--ink-secondary);">UTF-8 · LaTeX</span>
+</div>
+<!-- CodeMirror-style Monospace Source -->
+<div class="p-4 font-mono-code text-[12.5px] leading-[1.65] flex-1">
+<!-- Lines 19-25 -->
+<div class="flex">
+<span class="w-9 shrink-0 text-right pr-4 select-none text-[11px]" style="color: #B0ACA4;">19</span>
+<div class="flex-1"><span class="tok-cmd">\section</span><span class="tok-brace">{</span>Introduction<span class="tok-brace">}</span></div>
+</div>
+<div class="flex">
+<span class="w-9 shrink-0 text-right pr-4 select-none text-[11px]" style="color: #B0ACA4;">20</span>
+<div class="flex-1"><span class="tok-cmd">\label</span><span class="tok-brace">{</span>sec:intro<span class="tok-brace">}</span></div>
+</div>
+<div class="flex">
+<span class="w-9 shrink-0 text-right pr-4 select-none text-[11px]" style="color: #B0ACA4;">21</span>
+<div class="flex-1"> </div>
+</div>
+<div class="flex">
+<span class="w-9 shrink-0 text-right pr-4 select-none text-[11px]" style="color: #B0ACA4;">22</span>
+<div class="flex-1" style="color: var(--ink-primary);">Large language models rely on dense self-attention mechanisms</div>
+</div>
+<div class="flex">
+<span class="w-9 shrink-0 text-right pr-4 select-none text-[11px]" style="color: #B0ACA4;">23</span>
+<div class="flex-1" style="color: var(--ink-primary);">to aggregate contextual information across tokens. However,</div>
+</div>
+<div class="flex">
+<span class="w-9 shrink-0 text-right pr-4 select-none text-[11px]" style="color: #B0ACA4;">24</span>
+<div class="flex-1" style="color: var(--ink-primary);">scaling context windows beyond 128k tokens remains bottlenecked.</div>
+</div>
+<div class="flex">
+<span class="w-9 shrink-0 text-right pr-4 select-none text-[11px]" style="color: #B0ACA4;">25</span>
+<div class="flex-1"> </div>
+</div>
+<!-- Active Selected Paragraph with Inline Rewrite Diff (Lines 26-34) -->
+<div class="relative rounded-md py-1.5 -mx-2 px-2 my-1" id="diff-block" style="background-color: #FAF9F7; border-left: 2px solid #2B4C7E;">
+<div class="flex">
+<span class="w-9 shrink-0 text-right pr-4 select-none text-[11px]" style="color: #2B4C7E;">26</span>
+<div class="flex-1">
+<span class="line-through px-1 rounded-sm" style="background-color: var(--diff-del-bg); color: var(--diff-del-ink);">While standard Transformers</span>
+<span class="px-1 rounded-sm ml-1" style="background-color: var(--diff-add-bg); color: var(--diff-add-ink);">Standard Transformers</span>
+<span class="tok-cmd ml-1">\cite</span><span class="tok-brace">{</span>vaswani2017attention, dao2023flashattention2<span class="tok-brace">}</span>
+</div>
+</div>
+<div class="flex">
+<span class="w-9 shrink-0 text-right pr-4 select-none text-[11px]" style="color: #2B4C7E;">27</span>
+<div class="flex-1">
+<span class="line-through px-1 rounded-sm" style="background-color: var(--diff-del-bg); color: var(--diff-del-ink);">have to compute all pairwise interactions which is slow,</span>
+<span class="px-1 rounded-sm ml-1" style="background-color: var(--diff-add-bg); color: var(--diff-add-ink);">incur quadratic</span>
+</div>
+</div>
+<div class="flex">
+<span class="w-9 shrink-0 text-right pr-4 select-none text-[11px]" style="color: #2B4C7E;">28</span>
+<div class="flex-1">
+<span class="px-1 rounded-sm" style="background-color: var(--diff-add-bg); color: var(--diff-add-ink);">memory and compute overhead.</span>
+<span> We introduce </span>
+<span class="tok-cmd">\textsc</span><span class="tok-brace">{</span>SparseRoute<span class="tok-brace">}</span>,
+            </div>
+</div>
+<div class="flex">
+<span class="w-9 shrink-0 text-right pr-4 select-none text-[11px]" style="color: #2B4C7E;">29</span>
+<div class="flex-1">
+<span>a differentiable routing layer that</span>
+<span class="line-through px-1 rounded-sm ml-1" style="background-color: var(--diff-del-bg); color: var(--diff-del-ink);">makes it much faster by</span>
+</div>
+</div>
+<div class="flex">
+<span class="w-9 shrink-0 text-right pr-4 select-none text-[11px]" style="color: #2B4C7E;">30</span>
+<div class="flex-1">
+<span class="px-1 rounded-sm" style="background-color: var(--diff-add-bg); color: var(--diff-add-ink);">provably</span>
+<span> reduces per-layer complexity to <span class="tok-math">$O(n \log n)$</span></span>
+</div>
+</div>
+<div class="flex">
+<span class="w-9 shrink-0 text-right pr-4 select-none text-[11px]" style="color: #2B4C7E;">31</span>
+<div class="flex-1">
+<span>without sacrificing long-range recall.</span>
+</div>
+</div>
+</div>
+<!-- Anchored Cmd+K Inline Rewrite Bar -->
+<div class="my-3 rounded-lg p-3 font-sans" id="cmdk-bar" style="background-color: var(--bg-editor); border: 1px solid var(--border-popover);">
+<div class="flex items-center gap-2 mb-2.5">
+<span class="text-[11px] font-mono-code px-1.5 py-0.5 rounded" style="background-color: var(--bg-sidebar); color: var(--ink-secondary);">⌘K</span>
+<input class="flex-1 text-xs bg-transparent border-0 p-0 focus:ring-0 font-medium" style="color: var(--ink-primary);" type="text" value="Tighten for ICML style, emphasize complexity bound"/>
+<span class="text-[11px] font-medium px-2 py-0.5 rounded-full" style="background-color: var(--bg-sidebar); color: var(--ink-secondary); border: 1px solid var(--border-hairline);">
+              ICML Polish
+            </span>
+</div>
+<div class="flex items-center justify-between pt-2" style="border-top: 1px solid var(--border-hairline);">
+<div class="flex items-center gap-1.5 text-[11px] font-medium" style="color: var(--diff-add-ink);">
+<span>✓ 2 \cite &amp; 1 equation preserved</span>
+</div>
+<div class="flex items-center gap-1.5">
+<button class="px-2.5 py-1 rounded text-[11px] font-medium transition-colors duration-150 hover:bg-[#F3F1EC]" id="btn-retry" style="color: var(--ink-secondary); border: 1px solid var(--border-hairline);">
+                Retry
+              </button>
+<button class="px-2.5 py-1 rounded text-[11px] font-medium transition-colors duration-150 hover:bg-[#F3F1EC]" id="btn-reject" style="color: var(--ink-secondary); border: 1px solid var(--border-hairline);">
+                Reject (Esc)
+              </button>
+<button class="px-2.5 py-1 rounded text-[11px] font-medium bg-primary text-white hover:opacity-95 transition-opacity duration-150" id="btn-accept">
+                Accept (⏎)
+              </button>
+</div>
+</div>
+</div>
+<!-- Lines 32-36 -->
+<div class="flex">
+<span class="w-9 shrink-0 text-right pr-4 select-none text-[11px]" style="color: #B0ACA4;">32</span>
+<div class="flex-1"> </div>
+</div>
+<div class="flex">
+<span class="w-9 shrink-0 text-right pr-4 select-none text-[11px]" style="color: #B0ACA4;">33</span>
+<div class="flex-1"><span class="tok-cmd">\begin</span><span class="tok-brace">{</span><span class="tok-env">equation</span><span class="tok-brace">}</span></div>
+</div>
+<div class="flex">
+<span class="w-9 shrink-0 text-right pr-4 select-none text-[11px]" style="color: #B0ACA4;">34</span>
+<div class="flex-1 pl-4 tok-math">\mathcal{A}(Q, K, V) = \text{softmax}\!\left(\frac{Q K_{\mathcal{S}}^\top}{\sqrt{d_k}}\right) V_{\mathcal{S}}</div>
+</div>
+<div class="flex">
+<span class="w-9 shrink-0 text-right pr-4 select-none text-[11px]" style="color: #B0ACA4;">35</span>
+<div class="flex-1"><span class="tok-cmd">\end</span><span class="tok-brace">{</span><span class="tok-env">equation</span><span class="tok-brace">}</span></div>
+</div>
+</div></section>
+<!-- 3. Right Live PDF Preview Pane (42% width, #EFECE6 tray) -->
+<aside class="w-[42%] shrink-0 h-full relative overflow-y-auto p-6 flex justify-center" id="pdf-pane" style="background-color: var(--bg-tray);">
+<!-- Crisp White Rendered Two-Column Academic Paper -->
+<div class="w-full max-w-[540px] bg-white px-8 py-9 font-serif-paper self-start" style="border: 1px solid var(--border-hairline); min-height: 720px; color: var(--ink-primary);">
+<!-- Paper Title & Authors -->
+<div class="text-center mb-6">
+<h1 class="text-[17px] font-semibold leading-snug tracking-tight mb-2">
+            Sparse Attention Routing for Long-Context Reasoning
+          </h1>
+<div class="text-[11px] italic" style="color: var(--ink-secondary);">
+            Anonymous ICML 2026 Submission · Paper ID 4182
+          </div>
+</div>
+<!-- Two-Column Academic Layout -->
+<div class="grid grid-cols-2 gap-5 text-[10.5px] leading-[1.48] text-justify">
+<!-- Left Column -->
+<div class="space-y-3">
+<div>
+<div class="font-semibold text-[10px] uppercase tracking-wider text-center mb-1">Abstract</div>
+<p style="color: #2B2B2B;">
+                Scaling transformer architectures to million-token contexts is constrained by the quadratic cost of dense self-attention. We present <span class="font-medium">SparseRoute</span>, a learned hierarchical routing mechanism that dynamically selects salient key-value blocks in sub-quadratic time.
+              </p>
+</div>
+<div>
+<h2 class="text-[11.5px] font-semibold mb-1">1. Introduction</h2>
+<p class="mb-2">
+                Large language models rely on dense self-attention mechanisms to aggregate contextual information across tokens. However, scaling context windows beyond 128k tokens remains bottlenecked.
+              </p>
+<!-- Paragraph 2 with delicate indigo SyncTeX outline highlight -->
+<p class="p-1.5 -mx-1.5 rounded-sm" style="background-color: rgba(43, 76, 126, 0.05); outline: 1px solid rgba(43, 76, 126, 0.35);">
+                Standard Transformers [1, 2] incur quadratic memory and compute overhead. We introduce <span class="uppercase text-[9.5px] tracking-wide">SparseRoute</span>, a differentiable routing layer that provably reduces per-layer complexity to <span class="italic">O(n log n)</span> without sacrificing long-range recall.
+              </p>
+</div>
+</div>
+<!-- Right Column -->
+<div class="space-y-3">
+<p>
+              Unlike static block-sparse patterns, our router adapts to input structure at inference time. Formally, given queries <span class="italic">Q</span> and routed key-value subsets <span class="italic">K<sub>S</sub>, V<sub>S</sub></span>, attention is computed as:
+            </p>
+<!-- Equation (1) -->
+<div class="my-2.5 py-2 flex items-center justify-between text-[10.5px]">
+<span class="flex-1 text-center italic">
+                A(Q, K, V) = softmax(Q K<sub>S</sub><sup>T</sup> / √d<sub>k</sub>) V<sub>S</sub>
+</span>
+<span class="text-[10px]" style="color: var(--ink-secondary);">(1)</span>
+</div>
+<p>
+              Across long-horizon reasoning benchmarks, <span class="uppercase text-[9.5px] tracking-wide">SparseRoute</span> matches dense FlashAttention-2 accuracy while achieving a 3.8× wall-clock speedup at 256k sequence length.
+            </p>
+</div>
+</div>
+</div>
+<!-- Tiny Floating Bottom Pill -->
+<div class="fixed bottom-4 right-6 px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5" style="background-color: rgba(255, 255, 255, 0.92); border: 1px solid var(--border-popover); color: var(--ink-secondary);">
+<span>1 / 9</span>
+<span>·</span>
+<span>100%</span>
+<span>·</span>
+<span class="text-primary font-medium">SyncTeX ⇄</span>
+</div>
+</aside>
+</main>
+<script>
+    // Mode tab switching
+    const modeTabs = document.querySelectorAll('.mode-tab');
+    modeTabs.forEach(tab => {
+      tab.addEventListener('click', () => {
+        modeTabs.forEach(t => {
+          t.classList.remove('text-primary', 'font-medium', 'border-b-2', 'border-primary', 'pb-0.5');
+          t.style.color = 'var(--ink-secondary)';
+        });
+        tab.classList.add('text-primary', 'font-medium', 'border-b-2', 'border-primary', 'pb-0.5');
+        tab.style.color = '';
+      });
+    });
+
+    // Panel toggles
+    const leftSidebar = document.getElementById('left-sidebar');
+    const pdfPane = document.getElementById('pdf-pane');
+    document.getElementById('toggle-left-btn').addEventListener('click', () => {
+      leftSidebar.classList.toggle('hidden');
+    });
+    document.getElementById('toggle-right-btn').addEventListener('click', () => {
+      pdfPane.classList.toggle('hidden');
+    });
+
+    // Cmd+K inline rewrite bar actions
+    const cmdkBar = document.getElementById('cmdk-bar');
+    const diffBlock = document.getElementById('diff-block');
+    document.getElementById('btn-accept').addEventListener('click', () => {
+      cmdkBar.style.display = 'none';
+      diffBlock.style.borderLeftColor = '#166534';
+      diffBlock.style.backgroundColor = '#F6FEF9';
+    });
+    document.getElementById('btn-reject').addEventListener('click', () => {
+      cmdkBar.style.display = 'none';
+      diffBlock.style.borderLeftColor = 'transparent';
+      diffBlock.style.backgroundColor = 'transparent';
+    });
+  </script>
+</body></html>

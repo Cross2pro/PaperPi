@@ -1,0 +1,29 @@
+\documentclass[10pt,twocolumn]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage[margin=0.8in]{geometry}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+
+\title{\textbf{Sparse Attention Routing for Long-Context Reasoning}}
+\author{Anonymous ICML 2026 Submission}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Scaling transformer architectures to million-token contexts is constrained by the quadratic cost of dense self-attention. We present \textsc{SparseRoute}, a learned hierarchical routing mechanism that dynamically selects salient key-value blocks in sub-quadratic time. Across long-horizon reasoning benchmarks, \textsc{SparseRoute} matches dense FlashAttention-2 accuracy while achieving a $3.8\times$ wall-clock speedup at $256\text{k}$ sequence length.
+\end{abstract}
+
+\input{sections/01-intro}
+\input{sections/02-related}
+\input{sections/03-method}
+
+\bibliographystyle{plain}
+\bibliography{references}
+
+\end{document}

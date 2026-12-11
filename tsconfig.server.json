@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "baseUrl": ".",
+    "paths": {
+      "paperpi/sdk": ["./sdk/index.ts"]
+    },
+    "types": ["node"]
+  },
+  "include": ["sdk/**/*.ts", "kernel/**/*.ts", "plugins/**/*.ts", "tests/**/*.ts"]
+}

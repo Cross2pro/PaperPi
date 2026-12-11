@@ -1,0 +1,28 @@
+\section{Method}
+\label{sec:method}
+
+\subsection{Hierarchical Block Summarization}
+Given a sequence of length $N$ partitioned into contiguous blocks of size $B$, we compute compact block descriptors $\tilde{k}_b \in \mathbb{R}^{d_k}$ via mean-and-max pooled key projections. A lightweight scoring gate evaluates query-to-block affinity:
+\begin{equation}
+\label{eq:block-score}
+s_{i,b} = \frac{q_i^{\top} \tilde{k}_b}{\sqrt{d_k}} + \tau_b,
+\end{equation}
+where $\tau_b$ denotes a learned positional bias.
+
+\subsection{Complexity Analysis}
+Evaluating coarse block summaries across $L_{\text{tree}}$ hierarchical levels requires $O(n \log n)$ routing comparisons when $B = \Theta(\log n)$. Table~\ref{tab:complexity} summarizes asymptotic memory and compute scaling against dense and distributed baselines.
+
+\begin{table}[t]
+\centering
+\caption{Asymptotic prefill complexity per attention layer for sequence length $n$ and head dimension $d$.}
+\label{tab:complexity}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Method & Compute & HBM Traffic \\
+\midrule
+Dense Attention~\cite{vaswani2017attention} & $O(n^2 d)$ & $O(n^2)$ \\
+FlashAttention-2~\cite{dao2023flashattention2} & $O(n^2 d)$ & $O(n)$ \\
+\textsc{SparseRoute} (ours) & $O(n \log n \cdot d)$ & $O(n \log n)$ \\
+\bottomrule
+\end{tabular}
+\end{table}

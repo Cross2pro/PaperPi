@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+
+<html class="light" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>PaperPi · icml2026-sparse-routing</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#2B4C7E",
+            "background-light": "#f6f7f8",
+            "background-dark": "#14181e",
+          },
+          fontFamily: {
+            "display": ["Public Sans"]
+          },
+          borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px"},
+        },
+      },
+    }
+  </script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<style>
+    :root {
+      --surface-chrome: #F9F8F6;
+      --surface-panel: #FFFFFF;
+      --surface-rail: #F3F1EC;
+      --surface-tray: #EFECE6;
+      --border-hairline: #E7E5E0;
+      --ink-primary: #1A1A1A;
+      --ink-muted: #6B6862;
+      --accent-indigo: #2B4C7E;
+      --highlight-amber: rgba(245, 196, 81, 0.28);
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--surface-chrome);
+      color: var(--ink-primary);
+      overflow: hidden;
+    }
+
+    .font-mono-code {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .font-serif-paper {
+      font-family: 'Newsreader', Georgia, serif;
+    }
+
+    .bg-chrome { background-color: var(--surface-chrome); }
+    .bg-panel { background-color: var(--surface-panel); }
+    .bg-rail { background-color: var(--surface-rail); }
+    .bg-tray { background-color: var(--surface-tray); }
+    .border-hairline { border-color: var(--border-hairline); }
+    .text-ink { color: var(--ink-primary); }
+    .text-muted { color: var(--ink-muted); }
+
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #D6D3CB;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #B8B4AA;
+    }
+
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      vertical-align: middle;
+    }
+  </style>
+</head>
+<body class="h-screen w-screen flex flex-col select-none">
+<!-- TopNavBar (40px ultra-thin) -->
+<header class="bg-chrome border-b border-hairline flex justify-between items-center w-full h-10 px-4 shrink-0 z-20">
+<!-- Left: Brand & Project -->
+<div class="flex items-center gap-2 min-w-0">
+<span class="font-serif-paper text-base font-semibold text-primary leading-none">π</span>
+<span class="text-sm font-semibold text-ink tracking-tight">PaperPi</span>
+<span class="text-muted text-xs">·</span>
+<span class="text-xs font-mono-code text-muted truncate">icml2026-sparse-routing</span>
+</div>
+<!-- Center: Mode Tabs -->
+<nav class="hidden md:flex items-center gap-6 h-full">
+<a class="text-sm font-medium text-muted hover:text-ink h-full flex items-center pb-1 border-b-2 border-transparent transition-colors duration-150" href="#">Write</a>
+<a class="text-sm font-semibold text-primary h-full flex items-center pb-1 border-b-2 border-primary transition-colors duration-150" href="#">Read</a>
+<a class="text-sm font-medium text-muted hover:text-ink h-full flex items-center pb-1 border-b-2 border-transparent transition-colors duration-150" href="#">Extensions</a>
+</nav>
+<!-- Right: Pi Active Indicator -->
+<div class="flex items-center gap-2">
+<div class="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-panel border border-hairline text-xs font-medium text-ink">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-600 inline-block"></span>
+<span>Pi · Active</span>
+</div>
+</div>
+</header>
+<!-- Main Three-Column Workspace -->
+<main class="flex flex-1 h-[calc(100vh-40px)] overflow-hidden">
+<!-- 1. Left Slim Reference Library Rail (210px) -->
+<aside class="w-[210px] shrink-0 bg-rail border-r border-hairline flex flex-col justify-between h-full">
+<div class="flex flex-col min-h-0 flex-1">
+<!-- Add PDF / arXiv ID Input -->
+<div class="p-2.5 border-b border-hairline">
+<div class="flex items-center gap-1.5 bg-panel border border-hairline rounded px-2 py-1.5 focus-within:border-primary transition-colors">
+<span class="material-symbols-outlined text-muted text-[15px]">add</span>
+<input class="w-full bg-transparent border-0 p-0 text-xs text-ink placeholder:text-muted focus:ring-0 focus:outline-none" placeholder="Add PDF / arXiv ID" type="text"/>
+</div>
+</div>
+<!-- Reference Papers List -->
+<div class="px-2 py-2.5 overflow-y-auto flex-1 space-y-0.5">
+<div class="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted">Library (5)</div>
+<!-- Active Paper -->
+<button class="paper-item w-full text-left px-2.5 py-2 rounded bg-panel border border-hairline transition-colors group" onclick="selectPaper(this)">
+<div class="text-xs font-medium text-ink leading-snug">FlashAttention-2 (Dao, 2023)</div>
+<div class="mt-1 flex items-center justify-between">
+<span class="text-[10px] text-primary font-medium bg-primary/10 px-1.5 py-0.5 rounded">4 notes</span>
+<span class="text-[10px] text-muted font-mono-code">p.4</span>
+</div>
+</button>
+<!-- Inactive Papers -->
+<button class="paper-item w-full text-left px-2.5 py-2 rounded hover:bg-panel/60 border border-transparent transition-colors" onclick="selectPaper(this)">
+<div class="text-xs font-normal text-ink/90 leading-snug">Attention Is All You Need (2017)</div>
+</button>
+<button class="paper-item w-full text-left px-2.5 py-2 rounded hover:bg-panel/60 border border-transparent transition-colors" onclick="selectPaper(this)">
+<div class="text-xs font-normal text-ink/90 leading-snug">Ring Attention (2024)</div>
+</button>
+<button class="paper-item w-full text-left px-2.5 py-2 rounded hover:bg-panel/60 border border-transparent transition-colors" onclick="selectPaper(this)">
+<div class="text-xs font-normal text-ink/90 leading-snug">Mamba (2024)</div>
+</button>
+<button class="paper-item w-full text-left px-2.5 py-2 rounded hover:bg-panel/60 border border-transparent transition-colors" onclick="selectPaper(this)">
+<div class="text-xs font-normal text-ink/90 leading-snug">DeepSeek-V2 (2024)</div>
+</button>
+</div>
+</div>
+<!-- Quiet Bottom Highlights Section -->
+<div class="border-t border-hairline p-2.5 bg-rail">
+<button class="w-full flex items-center justify-between text-xs text-muted hover:text-ink transition-colors py-1 px-1">
+<span class="flex items-center gap-1.5 font-medium">
+<span class="material-symbols-outlined text-[15px]">bookmark</span>
+<span>Highlights (4)</span>
+</span>
+<span class="material-symbols-outlined text-[15px]">expand_less</span>
+</button>
+</div>
+</aside>
+<!-- 2. Center PDF Reader (50% width / flex-1) -->
+<section class="w-[50%] flex-1 bg-tray relative flex flex-col items-center overflow-y-auto py-6 px-6">
+<!-- Rendered Two-Column Academic PDF Page -->
+<article class="bg-panel border border-hairline w-full max-w-[740px] px-10 py-10 text-ink font-serif-paper select-text relative mb-14">
+<!-- Running Header -->
+<div class="flex justify-between items-center text-[10px] text-muted font-sans border-b border-hairline pb-2 mb-6">
+<span>FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning</span>
+<span>4</span>
+</div>
+<!-- Two-Column Academic Layout -->
+<div class="grid grid-cols-2 gap-7 text-[12.5px] leading-[1.55] text-justify">
+<!-- Left Column -->
+<div class="space-y-3">
+<h2 class="font-sans text-[13px] font-semibold text-ink tracking-tight mb-1">3.1   Forward Pass</h2>
+<p>
+              We tweak the algorithm from FlashAttention to reduce the number of non-matmul FLOPs. Specifically, we observe that we do not need to rescale the output update at every step by the full normalization factor.
+            </p>
+<p>
+<mark class="px-0.5 rounded-sm" style="background-color: var(--highlight-amber); color: inherit;">Instead of dividing by the running sum of exponentials inside the inner loop, we maintain an unnormalized output accumulator and defer the final division until the very end of the block loop.</mark> This reduces the number of shared-memory reads and writes for the scaling statistics.
+            </p>
+<p>
+              Let <span class="italic">Q, K, V</span> ∈ ℝ<sup>N×d</sup> be the query, key, and value matrices in HBM. We divide <span class="italic">Q</span> into <span class="italic">T<sub>r</sub></span> blocks and <span class="italic">K, V</span> into <span class="italic">T<sub>c</sub></span> blocks of size <span class="italic">B<sub>c</sub></span>.
+            </p>
+<!-- Equation 4 with Dashed Slate-Indigo Region Selection Box -->
+<div class="relative my-4">
+<div class="border-2 border-dashed border-primary bg-primary/[0.03] rounded p-3 relative">
+<!-- Selection Corner Handles -->
+<span class="w-2 h-2 bg-primary rounded-full absolute -top-1 -left-1"></span>
+<span class="w-2 h-2 bg-primary rounded-full absolute -top-1 -right-1"></span>
+<span class="w-2 h-2 bg-primary rounded-full absolute -bottom-1 -left-1"></span>
+<span class="w-2 h-2 bg-primary rounded-full absolute -bottom-1 -right-1"></span>
+<div class="flex items-center justify-between text-[12px] font-serif-paper py-1">
+<div class="flex-1 text-center space-y-1.5">
+<div>
+<span class="italic">m</span><sub>i</sub><sup>(j)</sup> = max(<span class="italic">m</span><sub>i</sub><sup>(j−1)</sup>, rowmax(<span class="italic">S</span><sub>i</sub><sup>(j)</sup>))
+                    </div>
+<div>
+<span class="italic">O</span><sub>i</sub><sup>(j)</sup> = diag(<span class="italic">e</span><sup><span class="italic">m</span><sub>i</sub><sup>(j−1)</sup>−<span class="italic">m</span><sub>i</sub><sup>(j)</sup></sup>)<sup>−1</sup> <span class="italic">O</span><sub>i</sub><sup>(j−1)</sup> + <span class="italic">P̃</span><sub>i</sub><sup>(j)</sup> <span class="italic">V</span><sub>j</sub>
+</div>
+</div>
+<span class="text-[11px] text-muted pl-2">(4)</span>
+</div>
+</div>
+<!-- Floating Micro-Toolbar Right Below Selection Box -->
+<div class="mt-2 inline-flex items-center gap-1 bg-panel border border-hairline rounded-lg p-1 shadow-sm relative z-10">
+<button class="px-2.5 py-1 rounded bg-primary text-white text-[11px] font-sans font-medium hover:opacity-95 transition-opacity flex items-center gap-1" onclick="triggerAction('Ask Pi')">
+<span class="material-symbols-outlined text-[13px]">spark</span>
+<span>Ask Pi</span>
+</button>
+<button class="px-2 py-1 rounded hover:bg-rail text-ink text-[11px] font-sans font-medium transition-colors" onclick="triggerAction('Explain Math')">
+                  Explain Math
+                </button>
+<button class="px-2 py-1 rounded hover:bg-rail text-ink text-[11px] font-sans font-medium transition-colors" onclick="triggerAction('Extract LaTeX')">
+                  Extract LaTeX
+                </button>
+<button class="px-2 py-1 rounded hover:bg-rail text-ink text-[11px] font-sans font-medium transition-colors" onclick="triggerAction('Cite in Draft')">
+                  Cite in Draft
+                </button>
+</div>
+</div>
+<p>
+              At the end of the inner loop, we divide <span class="italic">O<sub>i</sub></span> by <span class="italic">l<sub>i</sub><sup>(T<sub>c</sub>)</sup></span> to obtain the exact attention output.
+            </p>
+</div>
+<!-- Right Column -->
+<div class="space-y-3">
+<p>
+              Furthermore, we only store the logsumexp <span class="italic">L<sub>i</sub> = m<sub>i</sub> + log(l<sub>i</sub>)</span> for the backward pass, rather than both <span class="italic">m<sub>i</sub></span> and <span class="italic">l<sub>i</sub></span> separately. This halves the memory traffic for softmax statistics.
+            </p>
+<h2 class="font-sans text-[13px] font-semibold text-ink tracking-tight pt-2 mb-1">3.2   Backward Pass</h2>
+<p>
+              In the backward pass, we recompute the attention matrix <span class="italic">P</span> from <span class="italic">Q, K</span> in SRAM using the saved logsumexp <span class="italic">L</span>. Because modern GPUs have significantly higher matmul throughput (FP16/BF16 Tensor Cores) than non-matmul throughput, this recomputation is faster than reading <span class="italic">P</span> from HBM.
+            </p>
+<p>
+              We also parallelize across the sequence length dimension in addition to batch and head dimensions. For long sequences where batch size is small, this dramatically improves SM occupancy on A100 and H100 GPUs.
+            </p>
+<h2 class="font-sans text-[13px] font-semibold text-ink tracking-tight pt-2 mb-1">3.3   Work Partitioning</h2>
+<p>
+              In FlashAttention, each thread block partitioned <span class="italic">K, V</span> across warps (split-K), requiring warps to write intermediate results to shared memory and synchronize. In FlashAttention-2, we instead split <span class="italic">Q</span> across warps while keeping <span class="italic">K, V</span> accessible to all warps, eliminating inter-warp communication.
+            </p>
+</div>
+</div>
+</article>
+<!-- Minimal Floating Bottom Pill -->
+<div class="fixed bottom-4 left-1/2 -translate-x-1/2 md:left-[calc(210px+(50%-105px))] bg-panel/95 backdrop-blur-sm border border-hairline rounded-full px-3.5 py-1.5 text-[11px] font-medium text-muted flex items-center gap-2 z-20">
+<span class="text-ink">Page 4 / 17</span>
+<span>·</span>
+<span>115%</span>
+<span>·</span>
+<span class="text-primary font-medium flex items-center gap-1">
+<span class="material-symbols-outlined text-[13px]">crop_free</span>
+          Region Select
+        </span>
+</div>
+</section>
+<!-- 3. Right Pi Agent Side Panel (34% width) -->
+<aside class="w-[34%] shrink-0 bg-panel border-l border-hairline flex flex-col h-full">
+<!-- Slim Header -->
+<div class="px-4 py-2.5 border-b border-hairline flex items-center justify-between gap-2 shrink-0">
+<div class="flex items-center gap-2 min-w-0">
+<span class="text-[11px] font-mono-code bg-rail border border-hairline text-ink px-2 py-0.5 rounded truncate">
+            main ↳ eq4-derivation
+          </span>
+<span class="text-[11px] font-medium bg-primary/10 text-primary px-2 py-0.5 rounded shrink-0">
+            Paper Reader
+          </span>
+</div>
+<button class="text-[11px] font-medium text-muted hover:text-ink border border-hairline rounded px-2 py-0.5 hover:bg-rail transition-colors shrink-0">
+          + Branch
+        </button>
+</div>
+<!-- Editorial Conversation Stream -->
+<div class="flex-1 overflow-y-auto px-4 py-4 space-y-5">
+<!-- Cropped Snippet Badge -->
+<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-rail border border-hairline text-[11px] font-medium text-ink">
+<span class="material-symbols-outlined text-[14px] text-primary">crop</span>
+<span>Region: Page 4 · Eq. (4)</span>
+</div>
+<!-- User Question -->
+<div class="border-l-2 border-hairline pl-3">
+<div class="text-[11px] font-semibold text-muted mb-1">You</div>
+<p class="text-[13px] text-ink leading-relaxed">
+            Why is rescaling <span class="font-mono-code text-[12px] bg-rail px-1 rounded">O_i</span> by <span class="font-mono-code text-[12px] bg-rail px-1 rounded">exp(m_old - m_new)</span> numerically stable here?
+          </p>
+</div>
+<!-- Pi Explanation -->
+<div class="space-y-3">
+<div class="flex items-center gap-1.5 text-[11px] font-semibold text-primary">
+<span class="material-symbols-outlined text-[14px]">spark</span>
+<span>Pi</span>
+</div>
+<div class="text-[13px] text-ink leading-relaxed space-y-2.5">
+<p>
+              Because <span class="font-mono-code text-[12px] bg-rail px-1 rounded">m_i^(j) = max(m_i^(j-1), rowmax(S_i^(j)))</span> is monotonically non-decreasing, the exponent <span class="font-mono-code text-[12px] bg-rail px-1 rounded">m_old - m_new</span> is always ≤ 0.
+            </p>
+<p>
+              Therefore, the rescaling factor <span class="font-mono-code text-[12px] bg-rail px-1 rounded">exp(m_old - m_new)</span> is strictly bounded in <span class="font-mono-code text-[12px]">(0, 1]</span>, preventing overflow in FP16/BF16 accumulators while keeping the running sum exact.
+            </p>
+</div>
+<!-- Compact Collapsible Tool-Call Row -->
+<div class="border border-hairline rounded bg-chrome">
+<button class="w-full px-2.5 py-1.5 flex items-center justify-between text-left text-[11px] font-mono-code text-muted hover:text-ink transition-colors" onclick="toggleToolCall()">
+<span class="truncate">
+<span id="tool-arrow">▸</span> add_bibtex_entry · Added dao2023flashattention2 to references.bib
+              </span>
+<span class="shrink-0 ml-2 text-[10px]">0.1s</span>
+</button>
+<div class="hidden px-2.5 pb-2 pt-1 border-t border-hairline text-[11px] font-mono-code text-muted overflow-x-auto" id="tool-details">
+              @article{dao2023flashattention2,<br/>
+                title={FlashAttention-2: Faster Attention with Better Parallelism},<br/>
+                author={Dao, Tri}, year={2023}<br/>
+              }
+            </div>
+</div>
+<!-- Subtle Action Buttons -->
+<div class="flex flex-wrap items-center gap-2 pt-1">
+<button class="text-[11px] font-medium text-ink bg-rail hover:bg-border-hairline border border-hairline rounded px-2.5 py-1 transition-colors" onclick="triggerAction('Inserted into 02-related.tex')">
+              Insert Summary → 02-related.tex
+            </button>
+<button class="text-[11px] font-mono-code text-muted hover:text-ink border border-hairline rounded px-2.5 py-1 hover:bg-rail transition-colors" onclick="triggerAction('Copied \\cite{dao2023flashattention2}')">
+              Copy \cite{dao2023flashattention2}
+            </button>
+</div>
+</div>
+</div>
+<!-- Bottom Minimalist Prompt Composer -->
+<div class="p-3 border-t border-hairline bg-panel shrink-0">
+<div class="border border-hairline rounded-lg bg-chrome p-2.5 focus-within:border-primary transition-colors">
+<textarea class="w-full bg-transparent border-0 p-0 text-[13px] text-ink placeholder:text-muted focus:ring-0 focus:outline-none resize-none" placeholder="Ask about Eq. (4) or the current paper..." rows="2"></textarea>
+<div class="flex items-center justify-between mt-2 pt-1.5 border-t border-hairline/60">
+<div class="flex items-center gap-1.5">
+<span class="text-[11px] font-mono-code text-primary bg-primary/10 px-1.5 py-0.5 rounded">@current-paper</span>
+<button class="text-[11px] font-mono-code text-muted hover:text-ink px-1.5 py-0.5 rounded hover:bg-rail transition-colors">/skill</button>
+</div>
+<div class="flex items-center gap-2">
+<button class="text-[11px] font-medium text-muted hover:text-ink flex items-center gap-1">
+<span>Claude Sonnet</span>
+<span class="material-symbols-outlined text-[14px]">expand_more</span>
+</button>
+<button class="w-6 h-6 rounded bg-primary text-white flex items-center justify-center hover:opacity-95 transition-opacity">
+<span class="material-symbols-outlined text-[14px]">arrow_upward</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+</aside>
+</main>
+<!-- Subtle Toast Feedback -->
+<div class="fixed top-12 right-4 bg-ink text-white text-xs px-3 py-1.5 rounded shadow-sm opacity-0 pointer-events-none transition-opacity duration-200 z-50" id="toast"></div>
+<script>
+    function selectPaper(el) {
+      document.querySelectorAll('.paper-item').forEach(item => {
+        item.classList.remove('bg-panel', 'border-hairline');
+        item.classList.add('border-transparent');
+      });
+      el.classList.add('bg-panel', 'border-hairline');
+      el.classList.remove('border-transparent');
+    }
+
+    function toggleToolCall() {
+      const details = document.getElementById('tool-details');
+      const arrow = document.getElementById('tool-arrow');
+      if (details.classList.contains('hidden')) {
+        details.classList.remove('hidden');
+        arrow.textContent = '▾';
+      } else {
+        details.classList.add('hidden');
+        arrow.textContent = '▸';
+      }
+    }
+
+    function triggerAction(msg) {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.classList.remove('opacity-0');
+      setTimeout(() => {
+        toast.classList.add('opacity-0');
+      }, 1800);
+    }
+  </script>
+</body></html>

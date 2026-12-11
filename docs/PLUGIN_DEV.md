@@ -1,0 +1,534 @@
+# PaperPi 插件设计哲学与开发指南（链式可插接 · 乐高积木架构）
+
+PaperPi 采用 **微内核（Microkernel）+ Pi 扩展纯子集（Pi-Subset）+ 可组合插件链（Composable Plugin Chain）** 架构。
+
+我们的核心设计哲学不是让插件围绕内核孤立存在，而是：**插件不是终点，而是链上的一环（Plugin as a Link, not a Leaf）**。
+
+---
+
+## 一、核心设计哲学（三大支柱）
+
+1. **插件不是终点，而是链上的一环（Plugin as a Link, not a Leaf）**
+   - 传统“中心辐射”的星型插件体系里，所有插件只从内核拿能力，彼此孤立。
+   - 在 PaperPi 的链式架构中，**任何插件既是内核或上游插件的消费者，也是潜在下游插件的提供者**：
+     - 阅读插件可以开放选区菜单、批注动作与侧栏插槽；
+     - 挂载其上的“随心笔记”插件在消费阅读插件能力的同时，自己也开放卡片动作插槽、保存前管道与存储服务；
+     - 后来的“闪卡 / 自动打标 / 双链”插件可以继续以随心笔记为上游，长出第 3 环、第 4 环生态。
+   - 凡是值得复用的交互入口、处理流程与结构化数据能力，插件都应当主动向外留插口，而不是把自己写成封闭的终点。
+
+2. **Dogfooding（自己吃自己的狗粮）**
+   - 内置基础能力（如文献与阅读中心 `literature-hub`、主题系统 `theme-studio`、语言包 `locale-zh-cn`）与第三方插件遵循**完全同一套扩展原语**。
+   - 内核只做“扩展点撮合者与生命周期管家”，不靠主壳硬编码去偏袒某一个内置插件，也不写死业务生态上限。
+
+3. **数据独立、入口挂接（Data-Independent, Entry-Hooked）**
+   - 在编排插件链时，**优先使用软增强（`enhances`），谨慎使用强依赖（`requires`）**。
+   - 链条过长而全是强依赖会变脆；更好的模式是“**数据各自独立、入口彼此挂接**”：
+     - 例如 `quick-notes` 将笔记独立持久化在 `.paperpi/notes/`；
+     - 当上游 `literature-hub`（阅读能力）在场时，它自动挂进 PDF 选区菜单、高亮悬浮按钮和阅读侧栏，并借助 `"reader.library"` 服务联动论文元信息与页码跳转；
+     - 当 `literature-hub` 被停用或替换时，用户原有的笔记数据、独立工作区入口、Pi 工具与向第 3 环开放的插槽依然完好可用，互不连坐。
+
+---
+
+## 二、动笔前自检清单（6 条铁律）
+
+在写下第一行插件代码之前，请先对照以下 6 条做一次快速检查：
+
+1. **单一职责 & 主动留接口（小积木与连接件原则）**
+   - 每个插件只做好一件清晰的事（例如：编译器只管编译与日志解析，语言包只管主壳语言切换与排版工具）。
+   - 如果你的插件产出了可被复用的数据、流程或 UI 区域，请顺手用 `defineSlot`、`runPipe`、`emitEvent` 或 `provideService` 为下一环留好插口。
+
+2. **源码零耦合，能力契约可链式插接**
+   - `plugins/` 或 `.paperpi/plugins/` 下的代码**严禁**导入 `../../kernel/` 或其他插件目录 `../<other-plugin>/`。
+   - 允许的依赖边界只有：`paperpi/sdk`（内置插件为 `../../sdk/index.ts`）、`@earendil-works/pi-coding-agent`、`typebox`、Node 标准库与插件自身目录内的兄弟文件（如 `./i18n.ts`、`./store.ts`）。
+   - 跨插件协作一律通过内核撮合的 **开放插槽（Slot）**、**开放管道（Pipe）**、**具名服务（Service）**、**EventBus 事件**、**`ctx.callPiTool(...)`** 或 **宿主 `postMessage` 桥**。
+
+3. **删掉即无痕 & 只读打开不污染工作区**
+   - 任何插件被禁用或删除后，PaperPi 主核和其他插件必须仍可正常启动和运行，主壳里不允许残留针对某插件 ID 的硬编码逻辑。
+   - 在只读浏览或首次打开论文文件夹时（如 `setup()` 与 `GET` 查询路由），**严禁**主动创建 `.paperpi/` 子目录或写入索引文件；仅在用户或 Agent 触发实际写入操作时才按需落盘。
+
+4. **渐进扩展（Level 0 → Level 1A → Level 1B）**
+   - 纯 CLI / Agent 工具优先写成 **Level 0 标准 Pi 扩展**，保证在终端 `pi` CLI 中也能直接跑。
+   - 需要按钮、面板、钩子或设置页时，再在同一文件追加 `export const paperpi = definePaperPiSurface(...)`（**Level 1A 零删除增量升级**）。
+   - 给第三方或上游插件加界面、加动作或加翻译时，**不要改原插件源码**，新建一个带 `enhances: "<targetId>"` 的 **Level 1B Sidecar / 增强插件**。
+
+5. **声明式 UI 优先 & 主题与暖纸视觉**
+   - 优先使用内置插槽或上游插件开放的 Slot（`statusPills`、`reader.selection-actions`、`notes.card-actions`、`settingsSchema`），避免为简单按钮单独造整套页面。
+   - 确需独立画布 / 侧栏 / 工作台时才用 `registerView` 挂载 iframe 积木；HTML 视图应引入 `/api/surface-theme.js` 并使用 CSS 变量（默认 fallback 保持暖纸极简风格：chrome `#F9F8F6`、rail `#F3F1EC`、card `#FFFFFF`、hairline `#E7E5E0`、accent `#2B4C7E`、ink `#1A1A1A`、muted `#6B6862`），以无缝适配明暗主题切换。
+
+6. **多语言自治与分层叠加（严禁中心化大词典）**
+   - **每个插件管理自己的翻译**：通过 `api.registerUI({ i18n: { "zh-CN": ... } })` 声明自身词条。
+   - **第三方插件的汉化用 Sidecar 补丁**：通过 `enhances` + `i18n` 外部叠加，不改上游代码、不塞进 `locale-zh-cn`。
+   - 只有当主语言包激活对应语种时，各插件的 `i18n` 片段才会被内核自动合并；切回英文时，所有中文片段自动休眠。
+
+---
+
+## 三、链式可插接的 4 个核心原语
+
+### 1. 依赖与增强声明（`requires` vs `enhances`）
+
+在 `manifest` 或 `definePaperPiSurface` 中声明插件与其他插件的关系，内核会按**拓扑序**激活上游，再激活下游：
+
+- **`enhances: "upstream-id"`（或 `string[]`）——软增强（推荐）**：
+  - 上游存在且启用时，保证上游先完成 `setup()`，随后激活当前插件进行无缝挂接；
+  - 上游不存在或被停用时，**当前插件依然保持启用并独立运行**。
+- **`requires: ["upstream-id"]`——强依赖**：
+  - 仅在没有上游绝对无法工作时使用；
+  - 若上游缺失或被停用，当前插件会进入安全的 `waitingOn` 等待状态而不报错；当上游重新启用时，内核自动级联拉起等待中的下游插件。
+
+```ts
+export const paperpi = definePaperPiSurface({
+  manifest: {
+    id: "quick-notes",
+    name: "Quick Notes",
+    version: "0.1.0",
+    description: "Independent notes that hook into Literature Hub when available.",
+    // requires: ["some-hard-dep"], // 如需强依赖可在此声明
+  },
+  enhances: "literature-hub", // 软增强：阅读器在场则联动，不在场则独立运行
+  setup(api, ctx) { /* ... */ },
+});
+```
+
+### 2. 开放扩展点（`api.defineSlot` / `api.contribute`）
+
+任何插件都可以像主壳一样向生态开放自己的 UI 动作槽或面板槽，无需修改任何内核代码：
+
+```ts
+// 上游插件：定义扩展点（支持前端调用 GET /api/slots/:slotId 动态渲染）
+api.defineSlot("notes.card-actions", {
+  description: "Contextual action buttons rendered on each Quick Note card",
+});
+
+// 下游插件：向任意开放插槽投递贡献（按 priority 升序排列）
+api.contribute("notes.card-actions", {
+  id: "make-flashcard",
+  priority: 20,
+  data: {
+    label: "Make Flashcard",
+    route: "/api/p/flashcard-ext/from-note",
+    tooltip: "Convert this quick note into a spaced-repetition card",
+  },
+});
+```
+
+在前端或插件自建视图中，可通过 `GET /api/slots/:slotId`（或主壳已聚合的 `ui.slots[slotId]`）实时读取并渲染所有下游贡献项；停用或卸载下游插件时，贡献项自动清理。
+
+### 3. 开放管道与事件（`api.pipe` / `ctx.runPipe` / `ctx.emitEvent`）
+
+任何插件都可以把自己的关键生命周期开放为**可拦截、可加工的异步管道**：
+
+```ts
+// 上游插件：在落盘前运行开放管道，随后发出只读事件
+const piped = await ctx.runPipe("notes:before-save", { draft });
+const saved = await saveToDisk(piped.draft);
+await ctx.emitEvent("notes:created", { note: saved });
+
+// 下游插件：无需改动上游源码，即可在保存前自动打标/加工数据
+api.pipe<{ draft: { content: string; tags: string[] } }>(
+  "notes:before-save",
+  (payload) => {
+    if (/theorem/i.test(payload.draft.content)) {
+      payload.draft.tags = [...new Set([...payload.draft.tags, "auto:theorem"])];
+    }
+    return payload;
+  },
+);
+```
+
+### 4. 具名服务契约（`api.provideService` / `ctx.getService`）
+
+当下游插件需要以强结构化方式读写上游能力（而不想走面向 LLM 的 `callPiTool` 或硬编码 HTTP 路径）时，通过具名服务桥接：
+
+```ts
+// 上游插件：注册具名服务（插件停用时由内核自动注销）
+api.provideService("notes.store", {
+  listNotes: (filter) => listQuickNotes(ctx.workspaceRoot, filter),
+  createNote: (input) => saveNoteWithPipe(input),
+});
+
+// 下游插件：按契约按需消费，始终做好 null 降级判断
+const notesStore = ctx.getService<{
+  listNotes(filter?: { tag?: string }): Promise<unknown[]>;
+}>("notes.store");
+
+if (notesStore) {
+  const notes = await notesStore.listNotes({ tag: "theorem" });
+}
+```
+
+---
+
+## 四、官方样板间：3 环可组合插件链
+
+仓库内已提供一个完整的“**阅读插件 → 随心笔记 → 第 3 环扩展插件**”参考实现，建议编写新链式插件前直接对照阅读：
+
+```text
+[第 1 环：plugins/literature-hub]  (Dogfooded 上游)
+   ├─ defineSlot: "reader.selection-actions" / "reader.annotation-actions" / "reader.side-panels"
+   ├─ contribute: 自带的 Ask Pi / Explain Math / Extract LaTeX / Cite in Draft 同样走自己的 Slot
+   ├─ provideService: "reader.library"
+   └─ runPipe & emitEvent: "reader:annotation:before-create" / "reader:annotation:created"
+          │
+          ▼  (enhances: "literature-hub" —— 数据独立、入口挂接)
+[第 2 环：plugins/quick-notes]      (中游连接件：既是下游，又是新上游)
+   ├─ 独立持久化: .paperpi/notes/notes.json + .paperpi/notes/assets/*.png
+   ├─ 独立入口: 顶栏 Notes 模块标签 + Pi 工具 (list_quick_notes / create_quick_note / search_quick_notes)
+   ├─ 挂接第 1 环: 向 reader.selection-actions / reader.annotation-actions / reader.side-panels 投递贡献
+   ├─ 消费第 1 环服务: 软读取 "reader.library" 补全论文标题与引用键；未启用时优雅降级
+   └─ 向上开放第 3 环接口:
+        ├─ defineSlot: "notes.card-actions" / "notes.toolbar-actions"
+        ├─ runPipe & emitEvent: "notes:before-save" / "notes:created"
+        └─ provideService: "notes.store"
+          │
+          ▼  (enhances: "quick-notes")
+[第 3 环：任意用户/第三方扩展]      (见 tests/plugin-chain.test.ts 中的 note-tagger-ext)
+   ├─ pipe("notes:before-save") 自动分析文本并附加标签
+   ├─ contribute("notes.card-actions") 在每张笔记卡片上动态长出新动作按钮
+   └─ getService("notes.store") 结构化读取或同步笔记
+```
+
+你可以直接在 [plugins/literature-hub/index.ts](/Users/lee/.t3/projects/paperpi/plugins/literature-hub/index.ts)、[plugins/quick-notes/index.ts](/Users/lee/.t3/projects/paperpi/plugins/quick-notes/index.ts) 与 [tests/plugin-chain.test.ts](/Users/lee/.t3/projects/paperpi/tests/plugin-chain.test.ts) 中看到整条链的完整落地。
+
+---
+
+### 第二条官方样板链：写作、绘图与构建体检链
+
+除了阅读生态链，PaperPi 的写作与编译链同样采用完全一致的链式哲学：
+
+```text
+[figures/*.svg 修改]
+   │
+   ▼  compile:before 管道
+[vector-studio]  ──► 检测陈旧矢量图并自动导出 lossless PDF (figures:before-export)
+   │
+   ▼  LaTeX 编译
+[tectonic-compiler]  ──► 开放 compiler.service / compile:before / compile:after
+   │
+   ├──► compile:done 事件 ──► [synctex-bridge] 重建语义映射 (synctex:semantic-map / synctex.bridge)
+   │
+   └──► compile:after 管道 ──► [citation-guard] 注入缺失 \cite{} 告警 + 开放 audit:run 体检管道
+                                    │
+                                    └──► audit:run 管道 ──► [locale-zh-cn] 补充中文标点排版检查
+```
+
+任意第三方插件只需几十行代码即可挂入这条写作链（例如往 `vector-studio` 贡献新模板，并在编译或体检时追加自定义规则）：
+
+```ts
+import { definePaperPiSurface } from "paperpi/sdk";
+
+export const paperpi = definePaperPiSurface({
+  manifest: {
+    id: "lab-figure-kit",
+    name: "Lab Figure & Check Kit",
+    version: "0.1.0",
+    description: "Adds custom SVG templates and build-time checks.",
+  },
+  enhances: ["vector-studio", "citation-guard"],
+  setup(api) {
+    // 1. 往 Vector Studio 贡献独立模板（无需修改 vector-studio）
+    api.contribute("figures.templates", {
+      id: "ablation-grid",
+      priority: 50,
+      data: {
+        id: "ablation-grid",
+        name: "Ablation Grid",
+        description: "2x2 ablation study comparison template",
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 320" width="600" height="320"><rect id="artboard-bg" x="0" y="0" width="600" height="320" fill="#FFFFFF"/></svg>`,
+      },
+    });
+
+    // 2. 挂入统一体检链 audit:run，追加一条团队规范检查
+    api.pipe<{ issues: Array<{ pluginId: string; severity: string; file: string; line: number; message: string }> }>(
+      "audit:run",
+      (payload) => {
+        payload.issues.push({
+          pluginId: "lab-figure-kit",
+          severity: "info",
+          file: "main.tex",
+          line: 1,
+          message: "Checklist: remember to export vector figures before camera-ready.",
+        });
+        return payload;
+      },
+    );
+  },
+});
+```
+
+---
+
+### 内置插件链式能力地图（Built-in Plugin Chain Map）
+
+| 插件 ID | 角色与 `enhances` | 向外开放的插槽（Slots） | 开放的管道与事件（Pipes / Events） | 提供的服务（Services） |
+| :--- | :--- | :--- | :--- | :--- |
+| `literature-hub` | 阅读与文献上游（Dogfood） | `reader.selection-actions`<br>`reader.annotation-actions`<br>`reader.side-panels` | `reader:annotation:before-create`<br>`reader:annotation:created` / `deleted` | `reader.library` |
+| `quick-notes` | 数据独立笔记连接件<br>（`enhances: literature-hub`） | `notes.card-actions`<br>`notes.toolbar-actions` | `notes:before-save`<br>`notes:created` / `updated` / `deleted` | `notes.store` |
+| `tectonic-compiler` | 编译与构建枢纽 | `compiler.diagnostic-actions`<br>`compiler.post-build-actions` | `compile:before` / `compile:after`<br>`compile:started` / `compile:done` | `compiler.service` |
+| `vector-studio` | 矢量插图工作台（Dogfood）<br>（`enhances: tectonic-compiler`） | `figures.templates`<br>`figures.toolbar-actions`<br>`figures.element-actions` | `figures:before-save` / `figures:before-export`<br>`figures:saved` / `exported` / `deleted` | `figures.store` |
+| `citation-guard` | 改写守卫与体检中心<br>（`enhances: tectonic-compiler`） | `audit.checks` | `audit:run` / `audit:completed`<br>消费 `rewrite:after` / `compile:after` | `citation.guard` |
+| `synctex-bridge` | 源码↔PDF 语义定位桥<br>（`enhances: tectonic-compiler`） | — | `synctex:semantic-map`<br>`synctex:ready` | `synctex.bridge` |
+| `theme-studio` | 主题引擎与调色盘（Dogfood） | `theme.presets` | `theme:before-apply`<br>`theme:changed` | `theme.controller` |
+| `locale-zh-cn` | 简体中文语言包与排版工具<br>（`enhances: citation-guard, tectonic-compiler`） | — | `locale:changed`<br>消费 `chat:before` / `audit:run` / `rewrite:after` | `locale.controller` |
+| `remote-access` | 远程访问网关 | — | `remote-access:status`（SSE） | — |
+| `magpie-providers` | **刻意保持极简叶子**：Level 0 Pi 供应商适配器 | — | — | — |
+
+> 注：`magpie-providers` 本质上是接在 Pi 原生 `registerProvider` 扩展点上的终端适配器，**该留插口的枢纽插件积极留口，该保持纯叶子的适配器刻意从简**，避免为了“链式”而引入无谓抽象。
+
+---
+
+## 五、三层渐进扩展模型
+
+### Level 0：纯上游 Pi 扩展（100% 子集）
+将标准 `.ts` / `.js` Pi 扩展放入 `<workspace>/.pi/extensions/` 或 `<workspace>/.paperpi/extensions/`：
+
+```ts
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+
+export default function (pi: ExtensionAPI) {
+  pi.registerTool({
+    name: "word_count",
+    label: "Word Count",
+    description: "Count words in a workspace .tex file.",
+    parameters: Type.Object({ file: Type.String() }),
+    async execute(_id, params, _sig, _upd, ctx) {
+      return {
+        content: [{ type: "text", text: `Checked ${params.file} in ${ctx.cwd}` }],
+        details: {},
+      };
+    },
+  });
+}
+```
+它可以在 `pi` 终端 CLI 原生运行，同时自动出现在 PaperPi 的 Agent 会话与 **扩展 → 扩展插件** 列表中。
+
+---
+
+### Level 1A：同文件零删除可视化升级（`export const paperpi`）
+保留 `export default function (pi)` 完整不动，在同一文件末尾追加 `export const paperpi = definePaperPiSurface(...)`：
+
+```ts
+import path from "node:path";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { definePaperPiSurface } from "paperpi/sdk";
+
+export default function (pi: ExtensionAPI) {
+  // 原有 Pi 扩展逻辑完全保留，不影响 Pi CLI
+}
+
+export const paperpi = definePaperPiSurface({
+  manifest: {
+    id: "my-block",
+    name: "My LEGO Block",
+    version: "0.1.0",
+    description: "Adds a visual canvas tab + PaperPi hooks without breaking Pi CLI.",
+  },
+  block: {
+    id: "my-block",
+    label: "My Block",
+    icon: "blocks",
+    defaultPinned: true,
+  },
+  setup(api) {
+    api.registerView({ dir: path.join(import.meta.dirname, "ui") });
+    api.pipe("rewrite:after", (payload) => {
+      payload.badges.push({ pluginId: "my-block", status: "ok", label: "Checked" });
+      return payload;
+    });
+    api.registerUI({
+      i18n: {
+        "zh-CN": {
+          textOverrides: {
+            "My LEGO Block": "我的乐高积木",
+            "My Block": "我的模块",
+            "Checked": "已检查",
+          },
+        },
+      },
+    });
+  },
+});
+```
+
+---
+
+### Level 1B：零侵入 Sidecar 升级（`enhances`）
+想给第三方 Pi 扩展（如 `thirdparty-ext`）加上独立画布、路由、扩展槽贡献或语言翻译，但**不想改动原扩展任何一行代码**？在 `<workspace>/.paperpi/plugins/<name>-ui/index.ts` 创建 Sidecar（也可在界面点击 **`+ 升级可视化界面`** 一键生成）：
+
+```ts
+import path from "node:path";
+import { definePaperPiSurface } from "paperpi/sdk";
+
+export const paperpi = definePaperPiSurface({
+  manifest: {
+    id: "thirdparty-ui",
+    name: "Third-Party UI",
+    version: "0.1.0",
+    description: "Visual surface",
+  },
+  enhances: "thirdparty-ext",
+  block: { id: "thirdparty-ui", label: "My Tool", defaultPinned: true },
+  setup(api, ctx) {
+    api.registerView({ dir: path.join(import.meta.dirname, "ui") });
+    api.registerRoute("POST", "/run", async (req) =>
+      ctx.callPiTool("some_tool", req.body as Record<string, unknown>),
+    );
+  },
+});
+```
+
+---
+
+## 六、声明式 UI 积木插槽与生命周期
+
+在 `setup(api, ctx)` 中调用 `api.registerUI(...)` 或 `api.contribute(...)` 即可按需挂接以下积木插槽：
+
+- **`statusPills`**：顶栏右侧状态胶囊（如编译器状态、主题切换、语言切换胶囊 `简中` / `EN`），支持 `actionRoute` 一键触发 `POST` 路由、`clientAction` 触发宿主动作与 `api.updateStatusPill(id, patch)` 动态更新。
+- **开放阅读器插槽（由 `literature-hub` 开放并 Dogfood）**：
+  - `reader.selection-actions`：PDF 区域框选后的浮动动作按钮（支持 `kind: "ask-pi"`、带可选快速输入浮层的 `kind: "route"`，以及打开右侧扩展面板的 `kind: "panel"`）。
+  - `reader.annotation-actions`：已保存高亮条目的快捷动作按钮（同时出现在 PDF 高亮悬浮条与左侧高亮列表旁）。
+  - `reader.side-panels`：挂载在阅读模式右侧、与 Pi 并列的轻量面板标签页。
+- **开放写稿预览插槽（由 `synctex-bridge` 开放并 Dogfood）**：
+  - `preview.element-actions`：写作工作台右侧 PDF 预览中右键语义元素弹出的轻量积木上下文菜单（支持 `kind: "ask-pi"` / `"inline-rewrite"` / `"select-source"` / `"copy-latex"` / `"open-block"` / `"route"`，并按 `elementKinds` 过滤；内置由 `vector-studio` 贡献 `send-to-figure-studio`、`quick-notes` 贡献 `save-element-quick-note`，第三方表格/数据工作台插件亦可按相同契约零侵入接入）。
+- **`editorActions`**：编辑器动作扩展声明。
+- **`workspaceBlocks` / `surface.block`**：配合 `api.registerView({ dir })` 将静态前端目录挂载到 `/api/p/<pluginId>/ui/*`，并在顶栏提供可固定（Pin）的模块标签。
+- **`settingsSchema`**：声明插件设置项（支持 `radio-cards`、`boolean`、`select`、`string` 与 `testAction`），由宿主自动在 **扩展** 页面渲染并持久化至 `.paperpi/config.json`。
+- **生命周期清理**：使用 `api.on(...)` / `api.pipe(...)` / `api.contribute(...)` / `api.provideService(...)` 返回的取消函数或注册 `api.onDispose(fn)` 清理定时器与后台资源，保证停用与热重载干净无泄漏。
+
+---
+
+## 七、多语言积木指南（4 种典型场景）
+
+PaperPi 将“**当前激活哪个主语言**（`localePacks`）”与“**某个插件贡献某语种词条**（`i18n` 片段）”完全解耦，由内核的 `composeLocalePack(...)` 自动合并为 `ui.resolvedLocale`：
+
+- **合并优先级（后者覆盖前者）**：`主语言包 (0) < 内置插件 (10) < 用户插件 (20) < Sidecar 升级包 (30)`。
+- **正则匹配顺序**：`patternOverrides` 按优先级从高到低依次匹配（先命中即返回）。
+- **休眠规则**：当没有激活主语言包（例如切回 `EN` 或停用 `locale-zh-cn`）时，`resolvedLocale` 为 `null`，所有插件的 `i18n` 片段自动休眠，不会把界面拉回中文。
+
+### 场景 1：新插件自带多语言（推荐）
+直接在插件自己的 `setup(api)` 中挂接 `i18n` 片段，删掉插件时翻译随之带走，零残留：
+
+```ts
+api.registerUI({
+  statusPills: [{ id: "wc-pill", label: "Word Count: Ready", tone: "ok" }],
+  i18n: {
+    "zh-CN": {
+      textOverrides: {
+        "Word Count: Ready": "字数统计：就绪",
+      },
+      patternOverrides: [
+        { pattern: "^(\\d+) words$", replace: "$1 个词" },
+      ],
+    },
+  },
+});
+```
+
+### 场景 2：零侵入汉化第三方英文插件（10 行 Sidecar 补丁）
+第三方插件 `foo` 只有英文文案？在 `.paperpi/plugins/foo-zh-cn.ts` 放一个极简 Sidecar，**不改 `foo`、也不改 `locale-zh-cn`**：
+
+```ts
+import { definePaperPiSurface } from "paperpi/sdk";
+
+export const paperpi = definePaperPiSurface({
+  manifest: {
+    id: "foo-zh-cn",
+    name: "Foo 简体中文补丁",
+    version: "0.1.0",
+    description: "为第三方插件 foo 提供简体中文界面词条。",
+  },
+  enhances: "foo",
+  setup(api) {
+    api.registerUI({
+      i18n: {
+        "zh-CN": {
+          textOverrides: {
+            "Run Foo": "运行 Foo",
+          },
+          patternOverrides: [
+            { pattern: "^Processed (\\d+) files$", replace: "已处理 $1 个文件" },
+          ],
+        },
+      },
+    });
+  },
+});
+```
+
+### 场景 3：iframe 视图一行接入多语言与主题（`/api/surface-i18n.js` + `/api/surface-theme.js`）
+通过 `api.registerView` 挂载的 HTML 视图，只需在 `<head>` 引入内核提供的两个轻量脚本，无需手写 `postMessage` 监听与正则引擎：
+
+```html
+<!doctype html>
+<html lang="en" data-i18n-title="My Plugin Surface">
+<head>
+  <meta charset="utf-8" />
+  <script src="/api/surface-i18n.js"></script>
+  <script src="/api/surface-theme.js"></script>
+</head>
+<body>
+  <button data-i18n="Run Tool" data-i18n-title="Click to run">Run Tool</button>
+  <input data-i18n-placeholder="Enter query…" placeholder="Enter query…" />
+  <div id="status"></div>
+  <script>
+    const tx = (s) => (window.PaperPiI18n ? window.PaperPiI18n.tx(s) : s);
+    let lastStatus = "Ready";
+    function renderStatus() {
+      document.getElementById("status").textContent = tx(lastStatus);
+    }
+    window.PaperPiI18n?.onChange(renderStatus);
+    window.PaperPiI18n?.ready();
+    renderStatus();
+  </script>
+</body>
+</html>
+```
+
+### 场景 4：新增独立主语言包（如日文、繁体中文）
+主语言包负责提供核心壳子词典 `messages`（键集合对应 `web/src/i18n/en.ts` 的 `EN_MESSAGES`）并控制激活开关：
+- 注册初始语言包：`api.registerUI({ localePacks: [{ locale: "ja-JP", label: "日本語", messages, mergePluginFragments: true }] })`。
+- 运行时热切换或停用：`api.updateLocalePacks(nextPacks)`（传 `[]` 即可恢复原始英文）。
+
+---
+
+## 八、事件总线、管道钩子与 `postMessage` 桥接
+
+### 事件与管道（`api.on` / `api.pipe` / `ctx.runPipe`）
+- **内核事件（只读订阅）**：`file:saved`、`file:changed`、`workspace:switched`、`compile:started`、`compile:done`、`plugin:activated`、`plugin:deactivated`（插件亦可自由广播 `${string}:${string}` 自定义事件，如 `reader:annotation:created`、`notes:created`）。
+- **内置管道钩子**：
+  - `chat:before`：向 `payload.systemAddons` 追加提示词（如 `locale-zh-cn` 在激活时注入简体中文沟通指引）。
+  - `rewrite:before`：向行内改写追加系统规则。**注意：不要在 `rewrite:before` 中强制更改稿件输出语种**，中文界面用户经常在撰写英文论文。
+  - `rewrite:after`：校验改写结果并追加 `payload.badges` 徽章（如 `citation-guard`、中文标点提醒 `locale-zh-cn`）。
+- **插件开放的生态管道与事件**：
+  - **构建与诊断链**：`compile:before`、`compile:after`、`synctex:semantic-map`（事件 `synctex:ready`）、`audit:run`（事件 `audit:completed`）。
+  - **插图创作链**：`figures:before-save`、`figures:before-export`（事件 `figures:saved`、`figures:exported`、`figures:deleted`）。
+  - **阅读与笔记链**：`reader:annotation:before-create`（事件 `reader:annotation:created` / `deleted`）、`notes:before-save`（事件 `notes:created` / `updated` / `deleted`）。
+  - **外观与本地化**：`theme:before-apply`（事件 `theme:changed`）、`locale:changed`。
+  - 任意 `${string}:${string}` 钩子名都可通过 `ctx.runPipe(hook, payload)` 发起，并由其他插件通过 `api.pipe(hook, handler)` 串联变换。
+
+### Level 2：iframe `postMessage` 桥接协议
+通过 `api.registerView` 挂载的页面（包括工作台模块与阅读器扩展侧栏 `reader.side-panels`）可与宿主壳双向通信：
+- **子页面 → 宿主**：
+  - `{ type: "paperpi:insert-tex", file: "sections/03-method.tex", snippet: "...", navigateToWrite: true }`
+  - `{ type: "paperpi:replace-tex", file, startLine, endLine, expectedSnippet?, newSnippet, elementKind?, fingerprint?, navigateToWrite? }` — 从积木工作台按语义区间原位回写替换原 `.tex` 源码（经 `relocateSemanticRange` 防偏移校正）并可跳转选中
+  - `{ type: "paperpi:navigate", mode: "read", paperId: "..." }`
+  - `{ type: "paperpi:jump-page", paperId?: "...", page: 3 }` — 在阅读器内跳转到指定文献与页码
+  - `{ type: "paperpi:refresh" }`
+  - `{ type: "paperpi:open-models" }`
+  - `{ type: "paperpi:locale-ready" }` / `{ type: "paperpi:theme-ready" }` / `{ type: "paperpi:reader-context-ready" }` / `{ type: "paperpi:handoff-ready" }`
+- **宿主 → 子页面**：
+  - `{ type: "paperpi:locale", locale, messages, textOverrides, patternOverrides }`
+  - `{ type: "paperpi:theme", theme }`
+  - `{ type: "paperpi:reader-context", paper }` — 当前阅读器正在阅读的论文上下文
+  - `{ type: "paperpi:reader-selection", selection }` — 由 `kind: "panel"` 的阅读器选区或批注动作触发传入的选区上下文
+  - `{ type: "paperpi:handoff", payload }` — 由写作预览上下文菜单 `kind: "open-block"` 触发传入的元素上下文（`file`、`page`、`element`、`latexSource`、`snapshotDataUrl`、`resolvedSvgPath`、`actionId`）
+
+---
+
+## 九、提交前验收清单
+
+1. **零耦合检查**：确认插件目录下所有 `.ts` / `.js` 文件没有引入 `../../kernel/` 或 `../<other-plugin>/`。
+2. **只读无污染检查**：确认插件初始化与只读查询接口不会在未写入时创建 `.paperpi/` 目录或文件。
+3. **类型检查**：运行 `npm run typecheck`，确保服务端与前端零报错。
+4. **测试验证**：运行 `npm test`（含 `tests/plugin-host.test.ts` 的架构边界检查、`tests/plugin-chain.test.ts` 的链式集成检查与 `tests/locale-zh-cn.test.ts` 的多语言检查）并为你新增的插件补充单元测试。
+5. **生产构建**：如修改了 `web/` 前端代码，运行 `npm run build` 确认 Vite 构建无误。
