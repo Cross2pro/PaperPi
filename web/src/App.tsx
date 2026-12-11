@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Blocks,
   BookOpen,
@@ -39,16 +39,41 @@ import type {
   WorkspaceInfo,
   WorkspaceMode,
 } from "./types";
+import { MobileBottomNav, MobileTopBar } from "./components/MobileChrome";
 import { OpenProjectModal } from "./components/OpenProjectModal";
 import { PiLoginModal } from "./components/PiLoginModal";
 import { PluginSurfaceFrame } from "./components/PluginSurfaceFrame";
 import { ThemeQuickPicker } from "./components/ThemeQuickPicker";
 import { I18nContext, createI18n } from "./i18n/I18nContext";
+import { LayoutProvider, useLayout } from "./layout/LayoutContext";
 import { ThemeProvider } from "./theme/ThemeContext";
 import { WriteStudio } from "./views/WriteStudio";
 import { ReadStudio } from "./views/ReadStudio";
 import { ExtensionsHub, type HubSection } from "./views/ExtensionsHub";
 import { WelcomeView } from "./views/WelcomeView";
+
+function AdaptiveShell({
+  desktopHeader,
+  mobileTopBar,
+  mobileBottomNav,
+  children,
+}: {
+  desktopHeader: ReactNode;
+  mobileTopBar: ReactNode;
+  mobileBottomNav: ReactNode;
+  children: ReactNode;
+}) {
+  const { isMobile } = useLayout();
+  return (
+    <div className="h-[100dvh] w-screen flex flex-col overflow-hidden bg-[#F9F8F6] text-[#1A1A1A]">
+      {isMobile ? mobileTopBar : desktopHeader}
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+        {children}
+      </div>
+      {isMobile && mobileBottomNav}
+    </div>
+  );
+}
 
 function BlockIcon({ icon }: { icon?: string }) {
   if (icon === "book-open") return <BookOpen className="w-3.5 h-3.5" />;
@@ -64,6 +89,9 @@ export function App() {
   const [showBlocksMenu, setShowBlocksMenu] = useState(false);
   const [showProjectMenu, setShowProjectMenu] = useState(false);
   const [showThemePicker, setShowThemePicker] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [mobileReadTitle, setMobileReadTitle] = useState<string | null>(null);
+  const [mobileLibraryTrigger, setMobileLibraryTrigger] = useState(0);
   const projectMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [workspaceInfo, setWorkspaceInfo] = useState<WorkspaceInfo>({
@@ -548,12 +576,15 @@ export function App() {
     [refreshTreeAndOutline],
   );
 
-  return (
-    <I18nContext.Provider value={i18n}>
-    <ThemeProvider resolvedThemeState={ui.resolvedTheme ?? null}>
-    <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#F9F8F6] text-[#1A1A1A]">
-      {/* Ultra-thin 40px TopNavBar with VS Code-style project menu & LEGO tabs */}
-      <header className="h-10 px-3 border-b border-[#E7E5E0] bg-[#F9F8F6] flex items-center justify-between gap-4 shrink-0 z-20 select-none">
+  const primaryActionPill = useMemo(
+    () =>
+      ui.statusPills.find((p) => Boolean(p.actionRoute?.endsWith("/compile"))) ??
+      ui.statusPills.find((p) => Boolean(p.actionRoute)),
+    [ui.statusPills],
+  );
+
+  const desktopHeader = (
+    <header className="h-10 px-3 border-b border-[#E7E5E0] bg-[#F9F8F6] flex items-center justify-between gap-4 shrink-0 z-20 select-none">
         {/* Left: Brand & VS Code Project Menu */}
         <div className="flex items-center gap-2 min-w-0" ref={projectMenuRef}>
           <button
@@ -823,7 +854,7 @@ export function App() {
         {/* Right: Dynamic Plugin Status Pills + Pane Toggles + Pi */}
         <div className="flex items-center gap-2 shrink-0">
           {ui.statusPills.map((pill) => {
-            if (!hasWs && pill.pluginId === "tectonic-compiler") return null;
+            if (!hasWs && pill.requiresWorkspace) return null;
             const dotClass =
               pill.tone === "ok"
                 ? "bg-emerald-600"
@@ -926,6 +957,63 @@ export function App() {
           )}
         </div>
       </header>
+  );
+
+  const mobileTopBar = (
+    <MobileTopBar
+      mode={mode}
+      hasWorkspace={hasWs}
+      workspaceName={workspaceInfo.workspaceName}
+      activeBlock={activeBlock}
+      activeReadTitle={mobileReadTitle}
+      compilerPill={primaryActionPill}
+      runningPillId={runningPillId}
+      piStatus={piStatus}
+      showPiDrawer={showPiDrawer}
+      onBackToWorkspace={() => setMode(hasWs ? "write" : "welcome")}
+      onOpenProjectModal={() => setOpenProjectModal(true)}
+      onToggleLibraryDrawer={() => setMobileLibraryTrigger((n) => n + 1)}
+      onTogglePiDrawer={() => setShowPiDrawer((v) => !v)}
+      onOpenModels={openModelsSettings}
+      onPillClick={(pill) => void handlePillClick(pill)}
+      onToggleMoreMenu={() => setMobileMoreOpen((v) => !v)}
+    />
+  );
+
+  const mobileBottomNav = (
+    <MobileBottomNav
+      mode={mode}
+      hasWorkspace={hasWs}
+      moreOpen={mobileMoreOpen}
+      workspaceBlocks={ui.workspaceBlocks}
+      statusPills={ui.statusPills}
+      runningPillId={runningPillId}
+      onSetMoreOpen={setMobileMoreOpen}
+      onSelectMode={(nextMode, nextHubSection) => {
+        if (nextHubSection) setHubSection(nextHubSection);
+        setMode(nextMode);
+      }}
+      onTriggerNavAction={(action) => {
+        if (action === "open-library") {
+          setMobileLibraryTrigger((n) => n + 1);
+        } else if (action === "open-pi") {
+          setShowPiDrawer(true);
+        }
+      }}
+      onOpenProjectModal={() => setOpenProjectModal(true)}
+      onPillClick={(pill) => void handlePillClick(pill)}
+    />
+  );
+
+  return (
+    <I18nContext.Provider value={i18n}>
+    <ThemeProvider resolvedThemeState={ui.resolvedTheme ?? null}>
+    <LayoutProvider mobileNavSlots={ui.slots?.["mobile.nav"]}>
+    <AdaptiveShell
+      desktopHeader={desktopHeader}
+      mobileTopBar={mobileTopBar}
+      mobileBottomNav={mobileBottomNav}
+    >
 
       {/* Active Mode View */}
       {mode === "welcome" && (
@@ -971,6 +1059,7 @@ export function App() {
           requestedFile={requestedWriteFile}
           previewElementActions={previewElementActions}
           onOpenPiDrawer={() => setShowPiDrawer(true)}
+          onClosePiDrawer={() => setShowPiDrawer(false)}
           onOpenBlockHandoff={handleOpenBlockHandoff}
           onSelectMainFile={async (nextMain) => {
             await api.updatePluginSettings("tectonic-compiler", { mainFile: nextMain });
@@ -1005,6 +1094,8 @@ export function App() {
           annotationActions={readerAnnotationActions}
           sidePanels={readerSidePanels}
           initialPaperId={requestedReadPaperId}
+          mobileLibraryOpenTrigger={mobileLibraryTrigger}
+          onActivePaperTitleChange={setMobileReadTitle}
           onOpenModelsSettings={openModelsSettings}
           onOpenLoginModal={openLoginModal}
           onRefreshWorkspace={() => refreshTreeAndOutline()}
@@ -1080,7 +1171,8 @@ export function App() {
           }
         />
       )}
-    </div>
+    </AdaptiveShell>
+    </LayoutProvider>
     </ThemeProvider>
     </I18nContext.Provider>
   );

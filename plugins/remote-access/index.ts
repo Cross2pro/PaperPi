@@ -1,4 +1,6 @@
+import fs from "node:fs";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
@@ -17,8 +19,9 @@ import { REMOTE_ACCESS_ZH_CN } from "./i18n.ts";
 import { renderQrSvg } from "./qr.ts";
 import {
   detectCloudflared,
-  detectSsh,
-  listLanAddresses,
+  extractCloudflareToken,
+  isMaskedTokenPlaceholder,
+  maskTunnelToken,
   TunnelManager,
   type TunnelBinaryInfo,
   type TunnelProvider,
@@ -33,23 +36,50 @@ export interface RemoteAccessSettings {
   protectHostRoutes: boolean;
   customPublicUrl: string;
   tunnelToken: string;
-  customCommand: string;
   upstreamUrl: string;
 }
 
 export interface RemoteStartOverrides extends Partial<RemoteAccessSettings> {
   persist?: boolean;
+  clearTunnelToken?: boolean;
 }
 
 const VALID_PROVIDERS = new Set<TunnelProvider>([
-  "auto",
-  "cloudflared",
-  "localhost-run",
-  "pinggy",
   "cloudflared-named",
-  "custom-cmd",
-  "lan-direct",
+  "cloudflared",
 ]);
+
+function getGlobalStateFilePath(): string {
+  const stateDir =
+    process.env.PAPERPI_STATE_DIR?.trim() || path.join(os.homedir(), ".paperpi");
+  return path.join(path.resolve(stateDir), "remote-access.json");
+}
+
+function loadGlobalRemoteSettings(): Record<string, unknown> {
+  const filePath = getGlobalStateFilePath();
+  if (!fs.existsSync(filePath)) return {};
+  try {
+    const raw = JSON.parse(fs.readFileSync(filePath, "utf8"));
+    return raw && typeof raw === "object" && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveGlobalRemoteSettings(settings: RemoteAccessSettings): void {
+  const filePath = getGlobalStateFilePath();
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, JSON.stringify(settings, null, 2) + "\n", {
+    mode: 0o600,
+  });
+  try {
+    fs.chmodSync(filePath, 0o600);
+  } catch {
+    // ignore chmod errors on unsupported filesystems
+  }
+}
 
 function parseClampedInt(
   raw: unknown,
@@ -63,10 +93,17 @@ function parseClampedInt(
 }
 
 function normalizeSettings(raw: Record<string, unknown>): RemoteAccessSettings {
-  const rawProvider = String(raw.provider || "auto") as TunnelProvider;
+  const rawProvider = String(raw.provider || "cloudflared-named") as TunnelProvider;
   const provider: TunnelProvider = VALID_PROVIDERS.has(rawProvider)
     ? rawProvider
-    : "auto";
+    : "cloudflared-named";
+
+  const rawToken =
+    typeof raw.tunnelToken === "string" ? raw.tunnelToken.trim() : "";
+  const tunnelToken =
+    rawToken && !isMaskedTokenPlaceholder(rawToken)
+      ? extractCloudflareToken(rawToken)
+      : "";
 
   return {
     provider,
@@ -91,14 +128,71 @@ function normalizeSettings(raw: Record<string, unknown>): RemoteAccessSettings {
         ? Boolean(raw.protectHostRoutes)
         : true,
     customPublicUrl:
-      typeof raw.customPublicUrl === "string" ? raw.customPublicUrl.trim() : "",
-    tunnelToken:
-      typeof raw.tunnelToken === "string" ? raw.tunnelToken.trim() : "",
-    customCommand:
-      typeof raw.customCommand === "string" ? raw.customCommand.trim() : "",
+      typeof raw.customPublicUrl === "string"
+        ? raw.customPublicUrl.trim().replace(/\/+$/, "")
+        : "",
+    tunnelToken,
     upstreamUrl:
       typeof raw.upstreamUrl === "string" ? raw.upstreamUrl.trim() : "",
   };
+}
+
+function prepareSettingsPatch(
+  rawPatch: Record<string, unknown>,
+): Record<string, unknown> {
+  const clean: Record<string, unknown> = {};
+
+  if (
+    typeof rawPatch.provider === "string" &&
+    VALID_PROVIDERS.has(rawPatch.provider as TunnelProvider)
+  ) {
+    clean.provider = rawPatch.provider;
+  }
+  if (rawPatch.codeTtlMinutes !== undefined) {
+    clean.codeTtlMinutes = parseClampedInt(
+      rawPatch.codeTtlMinutes,
+      DEFAULT_CODE_TTL_MINUTES,
+      1,
+      1440,
+    );
+  }
+  if (rawPatch.sessionTtlMinutes !== undefined) {
+    clean.sessionTtlMinutes = parseClampedInt(
+      rawPatch.sessionTtlMinutes,
+      DEFAULT_SESSION_TTL_MINUTES,
+      5,
+      10080,
+    );
+  }
+  if (rawPatch.gatewayPort !== undefined) {
+    clean.gatewayPort =
+      rawPatch.gatewayPort === 0 || rawPatch.gatewayPort === "0"
+        ? 0
+        : parseClampedInt(rawPatch.gatewayPort, 8790, 1, 65535);
+  }
+  if (rawPatch.protectHostRoutes !== undefined) {
+    clean.protectHostRoutes = Boolean(rawPatch.protectHostRoutes);
+  }
+  if (typeof rawPatch.customPublicUrl === "string") {
+    clean.customPublicUrl = rawPatch.customPublicUrl.trim().replace(/\/+$/, "");
+  }
+  if (typeof rawPatch.upstreamUrl === "string") {
+    clean.upstreamUrl = rawPatch.upstreamUrl.trim();
+  }
+
+  if (rawPatch.clearTunnelToken === true) {
+    clean.tunnelToken = "";
+  } else if (typeof rawPatch.tunnelToken === "string") {
+    const rawTok = rawPatch.tunnelToken.trim();
+    if (rawTok && !isMaskedTokenPlaceholder(rawTok)) {
+      const extracted = extractCloudflareToken(rawTok);
+      if (extracted) {
+        clean.tunnelToken = extracted;
+      }
+    }
+  }
+
+  return clean;
 }
 
 function probeTcp(host: string, port: number, timeoutMs = 150): Promise<boolean> {
@@ -127,9 +221,7 @@ class RemoteAccessController {
   private updatePillFn:
     | ((id: string, patch: Partial<Omit<StatusPillContribution, "id">>) => void)
     | null = null;
-  private fallbackSettings: Record<string, unknown> = {};
   private cloudflaredInfo: TunnelBinaryInfo = detectCloudflared();
-  private sshInfo: TunnelBinaryInfo = detectSsh();
   private activeUpstreamLabel = `http://127.0.0.1:${process.env.PORT || 3001}`;
   private pruneTimer: NodeJS.Timeout | null = null;
 
@@ -143,7 +235,19 @@ class RemoteAccessController {
     this.ctx = ctx;
     this.updatePillFn = updatePill;
     this.cloudflaredInfo = detectCloudflared();
-    this.sshInfo = detectSsh();
+
+    // One-time read-only migration if an older workspace config holds a real token
+    const globalRaw = loadGlobalRemoteSettings();
+    const wsRaw = ctx.getPluginSettings<Record<string, unknown>>();
+    if (
+      !globalRaw.tunnelToken &&
+      typeof wsRaw.tunnelToken === "string" &&
+      wsRaw.tunnelToken.trim() &&
+      !isMaskedTokenPlaceholder(wsRaw.tunnelToken)
+    ) {
+      const migrated = normalizeSettings({ ...wsRaw, ...globalRaw, tunnelToken: wsRaw.tunnelToken });
+      saveGlobalRemoteSettings(migrated);
+    }
 
     if (this.pruneTimer) {
       clearInterval(this.pruneTimer);
@@ -158,30 +262,55 @@ class RemoteAccessController {
   }
 
   readSettings(): RemoteAccessSettings {
-    const raw = this.ctx
+    const globalRaw = loadGlobalRemoteSettings();
+    const wsRaw = this.ctx
       ? this.ctx.getPluginSettings<Record<string, unknown>>()
-      : this.fallbackSettings;
-    return normalizeSettings(raw);
+      : {};
+    const merged: Record<string, unknown> = {
+      ...globalRaw,
+      ...wsRaw,
+      // Token always prefers global store (~/.paperpi/remote-access.json)
+      tunnelToken:
+        typeof globalRaw.tunnelToken === "string" && globalRaw.tunnelToken.trim()
+          ? globalRaw.tunnelToken
+          : wsRaw.tunnelToken,
+    };
+    return normalizeSettings(merged);
   }
 
   async updateSettings(
-    patch: Record<string, unknown>,
+    rawPatch: Record<string, unknown>,
+    opts?: { syncWorkspace?: boolean },
   ): Promise<RemoteAccessSettings> {
-    const sanitizedPatch: Record<string, unknown> = { ...patch };
-    if (sanitizedPatch.tunnelToken === "••••") {
-      delete sanitizedPatch.tunnelToken;
+    const cleanPatch = prepareSettingsPatch(rawPatch);
+    const current = this.readSettings();
+    const updated = normalizeSettings({
+      ...current,
+      ...cleanPatch,
+    });
+
+    saveGlobalRemoteSettings(updated);
+
+    if (this.ctx && opts?.syncWorkspace !== false) {
+      // Sync only non-secret settings to workspace config (never persist tunnelToken into project files)
+      const nonSecretSync: Record<string, unknown> = {};
+      for (const key of [
+        "provider",
+        "codeTtlMinutes",
+        "sessionTtlMinutes",
+        "gatewayPort",
+        "protectHostRoutes",
+        "customPublicUrl",
+      ] as const) {
+        if (key in cleanPatch) {
+          nonSecretSync[key] = updated[key];
+        }
+      }
+      if (Object.keys(nonSecretSync).length > 0) {
+        await this.ctx.setPluginSettings(nonSecretSync);
+      }
     }
 
-    if (this.ctx) {
-      await this.ctx.setPluginSettings(sanitizedPatch);
-    } else {
-      this.fallbackSettings = {
-        ...this.fallbackSettings,
-        ...sanitizedPatch,
-      };
-    }
-
-    const updated = this.readSettings();
     this.pushStatusUpdate();
     return updated;
   }
@@ -196,26 +325,26 @@ class RemoteAccessController {
       return {
         label: "Remote · Starting…",
         tone: "neutral",
-        tooltip: "Starting remote gateway and tunnel…",
+        tooltip: "Starting Cloudflare tunnel and auth gateway…",
       };
     }
     if (snap.state === "running") {
-      const resolvedProv = snap.activeProvider || snap.provider;
-      const base =
-        resolvedProv === "lan-direct" ? "Remote · LAN" : "Remote · Public";
       return {
-        label: activeSessions > 0 ? `${base} (${activeSessions})` : base,
+        label:
+          activeSessions > 0
+            ? `Remote · Public (${activeSessions})`
+            : "Remote · Public",
         tone: "ok",
         tooltip: snap.publicUrl
-          ? `Public URL (${resolvedProv}): ${snap.publicUrl}`
-          : "Remote access active",
+          ? `Public URL: ${snap.publicUrl}`
+          : "Cloudflare Tunnel active",
       };
     }
     if (snap.state === "error") {
       return {
         label: "Remote · Error",
         tone: "error",
-        tooltip: snap.error || "Remote tunnel error",
+        tooltip: snap.error || "Cloudflare tunnel error",
       };
     }
     return {
@@ -270,32 +399,21 @@ class RemoteAccessController {
   }
 
   async start(overrides?: RemoteStartOverrides) {
-    if (overrides && overrides.persist !== false) {
-      const persistPatch: Record<string, unknown> = {};
-      for (const key of [
-        "provider",
-        "codeTtlMinutes",
-        "sessionTtlMinutes",
-        "gatewayPort",
-        "protectHostRoutes",
-        "customPublicUrl",
-        "tunnelToken",
-        "customCommand",
-        "upstreamUrl",
-      ] as const) {
-        if (overrides[key] !== undefined && !(key === "tunnelToken" && overrides[key] === "••••")) {
-          persistPatch[key] = overrides[key];
-        }
-      }
-      if (Object.keys(persistPatch).length > 0) {
-        await this.updateSettings(persistPatch);
-      }
+    const sanitizedOverrides = overrides
+      ? prepareSettingsPatch(overrides as Record<string, unknown>)
+      : {};
+
+    if (
+      overrides?.persist !== false &&
+      Object.keys(sanitizedOverrides).length > 0
+    ) {
+      await this.updateSettings(sanitizedOverrides);
     }
 
     const baseSettings = this.readSettings();
     const effective = normalizeSettings({
       ...baseSettings,
-      ...(overrides || {}),
+      ...sanitizedOverrides,
     });
 
     await this.stop({ revokeSessions: false });
@@ -303,21 +421,23 @@ class RemoteAccessController {
     const upstream = await this.resolveUpstreamStrategy(effective.upstreamUrl);
     this.activeUpstreamLabel = upstream.label;
 
-    const host =
-      effective.provider === "lan-direct" ? "0.0.0.0" : "127.0.0.1";
     const gateway = new RemoteGateway({
       authStore: this.authStore,
-      host,
+      host: "127.0.0.1",
       port: effective.gatewayPort,
-      fallbackToEphemeral: effective.provider !== "lan-direct",
+      fallbackToEphemeral: effective.provider === "cloudflared",
       resolveUpstream: upstream.resolver,
       getSettings: () => {
         const cur = this.readSettings();
         return {
           sessionTtlMinutes:
-            overrides?.sessionTtlMinutes ?? cur.sessionTtlMinutes,
+            typeof sanitizedOverrides.sessionTtlMinutes === "number"
+              ? sanitizedOverrides.sessionTtlMinutes
+              : cur.sessionTtlMinutes,
           protectHostRoutes:
-            overrides?.protectHostRoutes ?? cur.protectHostRoutes,
+            typeof sanitizedOverrides.protectHostRoutes === "boolean"
+              ? sanitizedOverrides.protectHostRoutes
+              : cur.protectHostRoutes,
         };
       },
       onSessionActivity: () => {
@@ -331,7 +451,7 @@ class RemoteAccessController {
     this.updatePillFn?.("remote-status", {
       label: "Remote · Starting…",
       tone: "neutral",
-      tooltip: "Starting remote gateway and tunnel…",
+      tooltip: "Starting Cloudflare tunnel and auth gateway…",
     });
 
     try {
@@ -340,7 +460,6 @@ class RemoteAccessController {
         localPort: bound.port,
         customPublicUrl: effective.customPublicUrl,
         tunnelToken: effective.tunnelToken,
-        customCommand: effective.customCommand,
         onUpdate: () => {
           this.pushStatusUpdate();
         },
@@ -395,7 +514,7 @@ class RemoteAccessController {
   getBaseAccessUrl(tunnelSnap?: TunnelStatusSnapshot): string | null {
     const snap = tunnelSnap ?? this.tunnel.getSnapshot();
     const gw = this.gateway?.getAddress();
-    return snap.publicUrl || snap.lanUrls[0] || gw?.url || null;
+    return snap.publicUrl || gw?.url || null;
   }
 
   getStatusPayload() {
@@ -425,8 +544,6 @@ class RemoteAccessController {
       upstream: this.activeUpstreamLabel,
       environment: {
         cloudflared: this.cloudflaredInfo,
-        ssh: this.sshInfo,
-        lanAddresses: listLanAddresses(),
       },
       settings: {
         provider: settings.provider,
@@ -435,9 +552,8 @@ class RemoteAccessController {
         gatewayPort: settings.gatewayPort,
         protectHostRoutes: settings.protectHostRoutes,
         customPublicUrl: settings.customPublicUrl,
-        tunnelToken: settings.tunnelToken ? "••••" : "",
+        maskedTunnelToken: maskTunnelToken(settings.tunnelToken),
         hasTunnelToken: Boolean(settings.tunnelToken),
-        customCommand: settings.customCommand,
         upstreamUrl: settings.upstreamUrl,
       },
       codes,
@@ -464,7 +580,7 @@ export default function (pi: ExtensionAPI) {
     name: "remote_access_status",
     label: "Remote Access Status",
     description:
-      "Inspect PaperPi remote gateway status, public tunnel URL, active authorization codes, and visitor sessions.",
+      "Inspect PaperPi Cloudflare remote gateway status, public URL, active authorization codes, and visitor sessions.",
     parameters: Type.Object({}),
     async execute() {
       const payload = getController().getStatusPayload();
@@ -479,17 +595,12 @@ export default function (pi: ExtensionAPI) {
     name: "remote_access_start",
     label: "Start Remote Public Access",
     description:
-      "Start the authenticated remote gateway & public tunnel, automatically issuing a temporary authorization code (default 10 minutes).",
+      "Start the authenticated remote gateway & Cloudflare tunnel, automatically issuing a temporary authorization code (default 10 minutes).",
     parameters: Type.Object({
       provider: Type.Optional(
         Type.Union([
-          Type.Literal("auto"),
-          Type.Literal("cloudflared"),
-          Type.Literal("localhost-run"),
-          Type.Literal("pinggy"),
           Type.Literal("cloudflared-named"),
-          Type.Literal("custom-cmd"),
-          Type.Literal("lan-direct"),
+          Type.Literal("cloudflared"),
         ]),
       ),
       codeTtlMinutes: Type.Optional(
@@ -516,7 +627,7 @@ export default function (pi: ExtensionAPI) {
     name: "remote_access_stop",
     label: "Stop Remote Public Access",
     description:
-      "Stop the remote tunnel and authenticated gateway, optionally revoking active visitor sessions.",
+      "Stop the Cloudflare tunnel and authenticated gateway, optionally revoking active visitor sessions.",
     parameters: Type.Object({
       revokeSessions: Type.Optional(Type.Boolean()),
     }),
@@ -612,7 +723,7 @@ export default function (pi: ExtensionAPI) {
 
   pi.registerCommand("remote", {
     description:
-      "Manage public remote access (usage: /remote status | start | stop | code | revoke-all)",
+      "Manage Cloudflare remote access (usage: /remote status | start | stop | code | revoke-all)",
     async handler(args) {
       const sub = args.trim().toLowerCase();
       const ctrl = getController();
@@ -638,9 +749,9 @@ export const paperpi = definePaperPiSurface({
   manifest: {
     id: "remote-access",
     name: "Remote Web Access",
-    version: "0.1.0",
+    version: "0.2.0",
     description:
-      "Expose PaperPi for public or LAN remote access with expiring authorization codes (10 min default) and tunnel management.",
+      "Expose PaperPi via Cloudflare Tunnel with expiring authorization codes (10 min default).",
     builtin: true,
   },
   block: {
@@ -648,16 +759,18 @@ export const paperpi = definePaperPiSurface({
     label: "Remote",
     icon: "globe",
     description:
-      "Public tunnel, 10-min authorization codes, QR pairing & live visitor sessions",
+      "Cloudflare Tunnel, 10-min authorization codes, QR pairing & visitor sessions",
     defaultPinned: true,
   },
 
   setup(api, ctx) {
     const ctrl = getController();
     ctrl.attachSurface(ctx, (id, patch) => api.updateStatusPill(id, patch));
+    api.onSettingsChange(async (patch) => {
+      await ctrl.updateSettings(patch, { syncWorkspace: false });
+    });
 
     const cloudflaredInfo = detectCloudflared();
-    const sshInfo = detectSsh();
 
     api.registerView({ dir: path.join(import.meta.dirname, "ui") });
     api.registerUI({
@@ -672,68 +785,29 @@ export const paperpi = definePaperPiSurface({
       settingsSchema: {
         title: "Remote Web Access",
         description:
-          "Configure the authenticated public gateway, default 10-minute authorization code TTL, and tunnel provider.",
+          "Configure Cloudflare Tunnel and the default 10-minute visitor authorization code.",
         fields: [
           {
             key: "provider",
-            label: "Tunnel Provider",
+            label: "Cloudflare Tunnel Mode",
             type: "radio-cards",
-            defaultValue: "auto",
+            defaultValue: "cloudflared-named",
             options: [
               {
-                value: "auto",
-                label: "Auto Public Tunnel (Recommended · Auto-Fallback)",
-                badge: "Smart",
-                detail:
-                  "Tries Cloudflare Quick Tunnel first; automatically falls back to localhost.run or Pinggy.io if Cloudflare returns 429",
-              },
-              {
-                value: "cloudflared",
-                label: "Cloudflare Quick Tunnel",
+                value: "cloudflared-named",
+                label: "Cloudflare Named Tunnel (Fixed Domain · Recommended)",
                 badge: cloudflaredInfo.detected ? "Detected" : "Not found",
-                detail: cloudflaredInfo.detected
-                  ? "Zero-config temporary *.trycloudflare.com HTTPS URL"
-                  : "Install via `brew install cloudflared`",
+                detail:
+                  "Persistent custom domain via your Cloudflare Zero Trust Tunnel Token",
                 disabled: !cloudflaredInfo.detected,
               },
               {
-                value: "localhost-run",
-                label: "localhost.run (Built-in SSH · Free HTTPS)",
-                badge: sshInfo.detected ? "Detected" : "Not found",
-                detail: sshInfo.detected
-                  ? "Instant *.lhr.life HTTPS tunnel via built-in OpenSSH (no account needed)"
-                  : "Requires OpenSSH (`ssh`) binary",
-                disabled: !sshInfo.detected,
-              },
-              {
-                value: "pinggy",
-                label: "Pinggy.io (Built-in SSH :443 · Free HTTPS)",
-                badge: sshInfo.detected ? "Detected" : "Not found",
-                detail: sshInfo.detected
-                  ? "60-minute *.pinggy-free.link HTTPS tunnel over port 443 via built-in OpenSSH"
-                  : "Requires OpenSSH (`ssh`) binary",
-                disabled: !sshInfo.detected,
-              },
-              {
-                value: "cloudflared-named",
-                label: "Cloudflare Named Tunnel (Token)",
-                badge: "Custom Domain",
+                value: "cloudflared",
+                label: "Cloudflare Quick Tunnel (Temporary)",
+                badge: cloudflaredInfo.detected ? "Detected" : "Not found",
                 detail:
-                  "Connect a persistent Cloudflare Zero Trust tunnel using your Tunnel Token",
-              },
-              {
-                value: "custom-cmd",
-                label: "Custom Tunnel Command (frpc / ngrok / ssh)",
-                badge: "Flexible",
-                detail:
-                  "Run any local reverse-tunnel binary with {{port}} and {{url}} placeholders",
-              },
-              {
-                value: "lan-direct",
-                label: "LAN / Direct Port (0.0.0.0)",
-                badge: "Local Network",
-                detail:
-                  "Expose authenticated gateway directly on your local Wi-Fi / LAN IP",
+                  "Zero-config temporary *.trycloudflare.com HTTPS URL (may be rate-limited)",
+                disabled: !cloudflaredInfo.detected,
               },
             ],
           },
@@ -772,23 +846,15 @@ export const paperpi = definePaperPiSurface({
             type: "string",
             defaultValue: "8790",
             description:
-              "Local authenticated proxy port before tunnel forwarding (default 8790).",
+              "Local authenticated proxy port routed by Cloudflare Tunnel (default 8790).",
           },
           {
             key: "customPublicUrl",
-            label: "Custom Public URL (Optional)",
+            label: "Public Domain URL (Named Tunnel)",
             type: "string",
             defaultValue: "",
             description:
-              "Used by Named Tunnel, Custom Command, or reverse proxy (e.g. https://paper.example.com).",
-          },
-          {
-            key: "customCommand",
-            label: "Custom Tunnel Command",
-            type: "string",
-            defaultValue: "",
-            description:
-              "Shell command when provider is Custom Command, e.g. ngrok http {{port}} or frpc -c frpc.toml.",
+              "Your Cloudflare Public Hostname URL (e.g. https://paper.example.com) used for display and QR codes.",
           },
           {
             key: "protectHostRoutes",
@@ -811,7 +877,7 @@ export const paperpi = definePaperPiSurface({
     api.registerCommand({
       name: "remote",
       description:
-        "Manage public remote access (/remote status | start | stop | code | revoke-all)",
+        "Manage Cloudflare remote access (/remote status | start | stop | code | revoke-all)",
       usage: "/remote [status|start|stop|code|revoke-all]",
       async run(args) {
         const sub = args.trim().toLowerCase();
@@ -937,9 +1003,15 @@ export const paperpi = definePaperPiSurface({
         body: {
           ok: true,
           settings: {
-            ...updated,
-            tunnelToken: updated.tunnelToken ? "••••" : "",
+            provider: updated.provider,
+            codeTtlMinutes: updated.codeTtlMinutes,
+            sessionTtlMinutes: updated.sessionTtlMinutes,
+            gatewayPort: updated.gatewayPort,
+            protectHostRoutes: updated.protectHostRoutes,
+            customPublicUrl: updated.customPublicUrl,
+            maskedTunnelToken: maskTunnelToken(updated.tunnelToken),
             hasTunnelToken: Boolean(updated.tunnelToken),
+            upstreamUrl: updated.upstreamUrl,
           },
           status: ctrl.getStatusPayload(),
         },

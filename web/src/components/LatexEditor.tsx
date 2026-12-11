@@ -24,9 +24,10 @@ import {
   syntaxHighlighting,
 } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
-import { Save, Sparkles } from "lucide-react";
+import { FolderOpen, Save, Sparkles } from "lucide-react";
 import { relocateSemanticRange } from "../../../sdk/latex-semantics";
 import { useI18n } from "../i18n/I18nContext";
+import { useLayout } from "../layout/LayoutContext";
 import type { ActiveSelection, SkillItem, SourceJumpTarget } from "../types";
 import { InlineRewriteBar } from "./InlineRewriteBar";
 
@@ -40,6 +41,7 @@ interface LatexEditorProps {
   onSave: () => Promise<void>;
   onCursorLineChange?: (line: number) => void;
   onOpenModelsSettings: () => void;
+  onOpenFileDrawer?: () => void;
 }
 
 const PdfSyncAnnotation = Annotation.define<boolean>();
@@ -172,8 +174,10 @@ export function LatexEditor({
   onSave,
   onCursorLineChange,
   onOpenModelsSettings,
+  onOpenFileDrawer,
 }: LatexEditorProps) {
   const { t } = useI18n();
+  const { isMobile } = useLayout();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
@@ -414,6 +418,75 @@ export function LatexEditor({
       void onSaveRef.current();
     }, 30);
   };
+
+  if (isMobile) {
+    return (
+      <section className="h-full flex flex-col bg-[#F9F8F6] px-3 pb-3 min-w-0">
+        {/* Stitch 04 Mobile File Breadcrumb */}
+        <div className="flex items-center justify-between gap-2 py-1.5 px-0.5 mb-1 shrink-0">
+          <div className="flex items-center gap-1.5 min-w-0">
+            {onOpenFileDrawer && (
+              <button
+                type="button"
+                onClick={onOpenFileDrawer}
+                aria-label={t("mobile.files")}
+                className="p-1 -ml-1 rounded hover:bg-[#EAE7E0] text-[#6B6862] active:scale-95 transition-all cursor-pointer shrink-0"
+              >
+                <FolderOpen className="w-4 h-4" />
+              </button>
+            )}
+            <span className="font-mono-code text-[11px] text-[#6B6862] truncate">
+              <span className="text-[#1A1A1A] font-medium">{filePath}</span>
+              {" — "}
+              {t("editor.line", { line: cursorLine })}
+            </span>
+            {dirty && (
+              <span className="w-1.5 h-1.5 rounded-full bg-[#9A5B13] shrink-0" />
+            )}
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={openInlineRewrite}
+              title={t("editor.rewriteTitle")}
+              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-[#E7E5E0] bg-white text-[10.5px] font-medium text-[#2B4C7E] cursor-pointer"
+            >
+              <Sparkles className="w-3 h-3" />
+              <span>⌘K</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void onSave()}
+              title={t("editor.saveTitle")}
+              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-[#E7E5E0] bg-white text-[10.5px] font-medium text-[#6B6862] cursor-pointer"
+            >
+              <Save className="w-3 h-3" />
+            </button>
+            <span className="text-[10px] font-mono-code text-[#6B6862] bg-[#F3F1EC] px-1.5 py-0.5 rounded">
+              LaTeX
+            </span>
+          </div>
+        </div>
+
+        {/* Pure White Bordered Editor Card matching Stitch 04 */}
+        <div className="flex-1 min-h-0 bg-white border border-[#E7E5E0] rounded-lg overflow-hidden px-1 py-1.5">
+          <div ref={containerRef} className="h-full w-full" />
+        </div>
+
+        {/* Compact Floating AI Prompt Card below editor matching Stitch 04 */}
+        {rewriteSelection && (
+          <InlineRewriteBar
+            selection={rewriteSelection}
+            skills={skills}
+            onAccept={handleAcceptRewrite}
+            onClose={() => setRewriteSelection(null)}
+            onOpenModelsSettings={onOpenModelsSettings}
+          />
+        )}
+      </section>
+    );
+  }
 
   return (
     <section className="h-full flex flex-col bg-white min-w-0">

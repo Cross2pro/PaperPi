@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { api } from "../api/client";
 import { useI18n } from "../i18n/I18nContext";
+import { useLayout } from "../layout/LayoutContext";
 import type { RecentWorkspaceEntry } from "../types";
 
 interface WelcomeViewProps {
@@ -55,6 +56,7 @@ export function WelcomeView({
   onOpenModels,
 }: WelcomeViewProps) {
   const { t } = useI18n();
+  const { isMobile } = useLayout();
   const [creatingNew, setCreatingNew] = useState(false);
   const [parentDir, setParentDir] = useState("~/Documents");
   const [folderName, setFolderName] = useState("");
@@ -101,10 +103,16 @@ export function WelcomeView({
   };
 
   return (
-    <div className="flex-1 overflow-y-auto bg-[#F9F8F6] px-6 py-12">
-      <div className="max-w-[920px] mx-auto space-y-10">
+    <div
+      className={
+        isMobile
+          ? "flex-1 overflow-y-auto bg-[#F9F8F6] px-4 py-5"
+          : "flex-1 overflow-y-auto bg-[#F9F8F6] px-6 py-12"
+      }
+    >
+      <div className={isMobile ? "max-w-lg mx-auto space-y-6" : "max-w-[920px] mx-auto space-y-10"}>
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-[#E7E5E0] pb-6">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E7E5E0] pb-5">
           <div>
             <div className="flex items-center gap-2.5">
               <span className="font-serif-paper text-[34px] font-semibold text-[#2B4C7E] leading-none">

@@ -1,0 +1,331 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0" name="viewport">
+<title>PaperPi · Settings</title>
+<link href="https://fonts.googleapis.com" rel="preconnect">
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;family=Public+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#2B4C7E",
+            "background-light": "#f6f7f8",
+            "background-dark": "#14181e",
+          },
+          fontFamily: {
+            "display": ["Public Sans"],
+            "sans": ["Inter", "sans-serif"],
+            "mono": ["JetBrains Mono", "monospace"]
+          },
+          borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px"},
+        },
+      },
+    }
+  </script>
+<style>
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background-light text-stone-900 font-sans antialiased selection:bg-primary/15 selection:text-primary pb-24">
+<!-- TopAppBar -->
+<header class="sticky top-0 z-40 bg-stone-50/95 backdrop-blur-sm shadow-sm">
+<div class="flex justify-between items-center w-full px-4 h-10">
+<div class="flex items-center gap-2 min-w-0">
+<button aria-label="Back to workspace" class="flex items-center justify-center w-7 h-7 rounded text-stone-600 hover:bg-stone-200/70 active:opacity-75 transition-all duration-150" type="button">
+<span class="material-symbols-outlined text-[18px]">arrow_back</span>
+</button>
+<div class="flex items-center gap-1.5 truncate">
+<span class="material-symbols-outlined text-[16px] text-primary">article</span>
+<h1 class="font-display text-sm font-bold tracking-tight text-stone-900 truncate">PaperPi · Settings</h1>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-stone-200/70 text-stone-600 font-mono text-[11px] font-medium">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
+          icml-2025
+        </span>
+<button aria-label="More options" class="flex items-center justify-center w-7 h-7 rounded text-stone-600 hover:bg-stone-200/70 active:opacity-75 transition-all duration-150" type="button">
+<span class="material-symbols-outlined text-[18px]">more_horiz</span>
+</button>
+</div>
+</div>
+<!-- Horizontal Scrollable Pill Tab Bar -->
+<nav aria-label="Settings sections" class="flex items-center gap-1.5 px-4 py-2 overflow-x-auto no-scrollbar bg-stone-50/95">
+<button class="tab-pill shrink-0 px-3 py-1 rounded-full text-xs font-medium bg-primary text-white transition-colors" data-tab="skills" type="button">
+        Skills
+      </button>
+<button class="tab-pill shrink-0 px-3 py-1 rounded-full text-xs font-medium bg-stone-200/70 text-stone-600 hover:bg-stone-200 hover:text-stone-900 transition-colors" data-tab="extensions" type="button">
+        Pi Extensions
+      </button>
+<button class="tab-pill shrink-0 px-3 py-1 rounded-full text-xs font-medium bg-stone-200/70 text-stone-600 hover:bg-stone-200 hover:text-stone-900 transition-colors" data-tab="compiler" type="button">
+        LaTeX Compiler
+      </button>
+<button class="tab-pill shrink-0 px-3 py-1 rounded-full text-xs font-medium bg-stone-200/70 text-stone-600 hover:bg-stone-200 hover:text-stone-900 transition-colors" data-tab="models" type="button">
+        Models
+      </button>
+<button class="tab-pill shrink-0 px-3 py-1 rounded-full text-xs font-medium bg-stone-200/70 text-stone-600 hover:bg-stone-200 hover:text-stone-900 transition-colors" data-tab="workspace" type="button">
+        Workspace &amp; Git
+      </button>
+</nav>
+</header>
+<!-- Main Scrollable Content -->
+<main class="max-w-lg mx-auto px-4 pt-4 space-y-4">
+<!-- 1) Academic Skills (.paperpi/skills/) -->
+<section class="bg-white rounded-lg border border-stone-200 overflow-hidden" id="section-skills">
+<div class="flex items-center justify-between px-4 py-3 border-b border-stone-200 bg-stone-50/60">
+<div>
+<h2 class="font-display text-sm font-semibold text-stone-900">Academic Skills</h2>
+<p class="font-mono text-[11px] text-stone-500 mt-0.5">.paperpi/skills/</p>
+</div>
+<button class="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-stone-300 bg-white text-stone-800 text-xs font-medium hover:bg-stone-50 active:scale-95 transition-all" type="button">
+<span class="material-symbols-outlined text-[15px]">add</span>
+          New Skill
+        </button>
+</div>
+<div class="divide-y divide-stone-200">
+<!-- Skill Row 1 (ON) -->
+<div class="flex items-center justify-between px-4 py-3 gap-3">
+<div class="min-w-0">
+<p class="text-sm font-medium text-stone-900 truncate">ICML / NeurIPS Polish</p>
+<p class="font-mono text-[11px] text-stone-500 truncate">icml-polish.md</p>
+</div>
+<button aria-checked="true" class="toggle-switch relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-primary transition-colors duration-150 focus:outline-none" role="switch" type="button">
+<span class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition duration-150 translate-x-4"></span>
+</button>
+</div>
+<!-- Skill Row 2 (ON) -->
+<div class="flex items-center justify-between px-4 py-3 gap-3">
+<div class="min-w-0">
+<p class="text-sm font-medium text-stone-900 truncate">Reviewer #2 Critique</p>
+<p class="font-mono text-[11px] text-stone-500 truncate">reviewer-2.md</p>
+</div>
+<button aria-checked="true" class="toggle-switch relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-primary transition-colors duration-150 focus:outline-none" role="switch" type="button">
+<span class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition duration-150 translate-x-4"></span>
+</button>
+</div>
+<!-- Skill Row 3 (ON) -->
+<div class="flex items-center justify-between px-4 py-3 gap-3">
+<div class="min-w-0">
+<p class="text-sm font-medium text-stone-900 truncate">De-AI-ify Prose</p>
+<p class="font-mono text-[11px] text-stone-500 truncate">de-ai.md</p>
+</div>
+<button aria-checked="true" class="toggle-switch relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-primary transition-colors duration-150 focus:outline-none" role="switch" type="button">
+<span class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition duration-150 translate-x-4"></span>
+</button>
+</div>
+<!-- Skill Row 4 (OFF) -->
+<div class="flex items-center justify-between px-4 py-3 gap-3">
+<div class="min-w-0">
+<p class="text-sm font-medium text-stone-900 truncate">Symbol &amp; Notation Audit</p>
+<p class="font-mono text-[11px] text-stone-500 truncate">notation-audit.md</p>
+</div>
+<button aria-checked="false" class="toggle-switch relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-stone-300 transition-colors duration-150 focus:outline-none" role="switch" type="button">
+<span class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition duration-150 translate-x-0"></span>
+</button>
+</div>
+</div>
+</section>
+<!-- 2) Pi Extensions & Tools (.paperpi/extensions/) -->
+<section class="bg-white rounded-lg border border-stone-200 overflow-hidden" id="section-extensions">
+<div class="flex items-center justify-between px-4 py-3 border-b border-stone-200 bg-stone-50/60">
+<div>
+<h2 class="font-display text-sm font-semibold text-stone-900">Pi Extensions &amp; Tools</h2>
+<p class="font-mono text-[11px] text-stone-500 mt-0.5">.paperpi/extensions/</p>
+</div>
+<button class="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-stone-300 bg-white text-stone-800 text-xs font-medium hover:bg-stone-50 active:scale-95 transition-all" type="button">
+<span class="material-symbols-outlined text-[15px]">add</span>
+          Install
+        </button>
+</div>
+<div class="divide-y divide-stone-200">
+<div class="flex items-center justify-between px-4 py-2.5">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[18px] text-stone-500">terminal</span>
+<span class="font-mono text-xs font-medium text-stone-900">tectonic-compiler</span>
+</div>
+<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 text-[11px] font-medium border border-emerald-200">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
+            Active
+          </span>
+</div>
+<div class="flex items-center justify-between px-4 py-2.5">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[18px] text-stone-500">format_quote</span>
+<span class="font-mono text-xs font-medium text-stone-900">citation-guard</span>
+</div>
+<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 text-[11px] font-medium border border-emerald-200">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
+            Active
+          </span>
+</div>
+<div class="flex items-center justify-between px-4 py-2.5">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[18px] text-stone-500">sync_alt</span>
+<span class="font-mono text-xs font-medium text-stone-900">synctex-bridge</span>
+</div>
+<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 text-[11px] font-medium border border-emerald-200">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
+            Active
+          </span>
+</div>
+<div class="flex items-center justify-between px-4 py-2.5">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[18px] text-stone-500">crop_free</span>
+<span class="font-mono text-xs font-medium text-stone-900">pdf-region-reader</span>
+</div>
+<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 text-[11px] font-medium border border-emerald-200">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
+            Active
+          </span>
+</div>
+</div>
+</section>
+<!-- 3) Lightweight LaTeX Compiler -->
+<section class="bg-white rounded-lg border border-stone-200 overflow-hidden" id="section-compiler">
+<div class="px-4 py-3 border-b border-stone-200 bg-stone-50/60">
+<h2 class="font-display text-sm font-semibold text-stone-900">Lightweight LaTeX Compiler</h2>
+<p class="text-xs text-stone-500 mt-0.5">Select engine and synchronization behavior</p>
+</div>
+<div class="p-4 space-y-3">
+<!-- Stacked Radio Cards -->
+<div aria-label="LaTeX Compiler Engine" class="space-y-2" role="radiogroup">
+<label class="radio-card flex items-start gap-3 p-3 rounded-lg border border-primary bg-primary/5 cursor-pointer transition-colors">
+<input checked="" class="mt-0.5 text-primary focus:ring-primary border-stone-300" name="compiler-engine" type="radio" value="tectonic">
+<div class="min-w-0">
+<div class="flex items-center gap-2 flex-wrap">
+<span class="text-sm font-medium text-stone-900">Tectonic</span>
+<span class="px-1.5 py-0.5 rounded bg-primary/10 text-primary text-[10px] font-semibold">Lightweight · Recommended</span>
+</div>
+<p class="text-xs text-stone-500 mt-0.5">Zero-config XeTeX engine with automatic package caching.</p>
+</div>
+</label>
+<label class="radio-card flex items-start gap-3 p-3 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 cursor-pointer transition-colors">
+<input class="mt-0.5 text-primary focus:ring-primary border-stone-300" name="compiler-engine" type="radio" value="latexmk">
+<div class="min-w-0">
+<span class="text-sm font-medium text-stone-900">System latexmk</span>
+<p class="text-xs text-stone-500 mt-0.5">Uses local TeX Live / MacTeX installation in PATH.</p>
+</div>
+</label>
+</div>
+<!-- Toggles -->
+<div class="pt-2 border-t border-stone-200 divide-y divide-stone-200">
+<div class="flex items-center justify-between py-2.5">
+<div>
+<p class="text-sm font-medium text-stone-900">Auto-compile on save</p>
+<p class="text-xs text-stone-500">Debounced 400ms after editing .tex files</p>
+</div>
+<button aria-checked="true" class="toggle-switch relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-primary transition-colors duration-150 focus:outline-none" role="switch" type="button">
+<span class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition duration-150 translate-x-4"></span>
+</button>
+</div>
+<div class="flex items-center justify-between py-2.5">
+<div>
+<p class="text-sm font-medium text-stone-900">SyncTeX bidirectional jump</p>
+<p class="text-xs text-stone-500">Click PDF region to jump to LaTeX line</p>
+</div>
+<button aria-checked="true" class="toggle-switch relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-primary transition-colors duration-150 focus:outline-none" role="switch" type="button">
+<span class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition duration-150 translate-x-4"></span>
+</button>
+</div>
+</div>
+<!-- Run Test Compile Button -->
+<div class="pt-1">
+<button class="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-primary text-white text-xs font-medium hover:bg-primary/90 active:scale-[0.99] transition-all" id="test-compile-btn" type="button">
+<span class="material-symbols-outlined text-[16px]">play_arrow</span>
+            Run Test Compile
+          </button>
+<div class="hidden mt-2 p-2.5 rounded border border-emerald-200 bg-emerald-50 text-emerald-900 font-mono text-[11px]" id="compile-status">
+            ✓ Compiled main.tex in 420ms (0 errors, 12 pages)
+          </div>
+</div>
+</div>
+</section>
+</main>
+<!-- BottomNavBar -->
+<div id="more-menu" class="hidden fixed bottom-16 right-3 z-50 w-48 bg-white border border-stone-200 rounded-xl shadow-lg py-1.5"><a href="#" class="flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-stone-700 hover:bg-stone-100 hover:text-stone-900 transition-colors"><span class="material-symbols-outlined text-[18px] text-stone-500">model_training</span><span>Models</span></a><a href="#" class="flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-stone-700 hover:bg-stone-100 hover:text-stone-900 transition-colors"><span class="material-symbols-outlined text-[18px] text-stone-500">source</span><span>Workspace &amp; Git</span></a><a href="#" class="flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-stone-700 hover:bg-stone-100 hover:text-stone-900 transition-colors"><span class="material-symbols-outlined text-[18px] text-stone-500">library_books</span><span>Library</span></a><a href="#" class="flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-stone-700 hover:bg-stone-100 hover:text-stone-900 transition-colors"><span class="material-symbols-outlined text-[18px] text-stone-500">settings</span><span>Settings</span></a></div><nav aria-label="Primary Navigation" class="fixed bottom-0 left-0 w-full z-50 flex justify-around items-center px-2 py-1.5 bg-stone-50/95 backdrop-blur-sm shadow-[0_-1px_3px_rgba(0,0,0,0.06)]">
+<a class="flex flex-col items-center justify-center text-stone-500 px-3 py-1.5 rounded-lg hover:bg-stone-200/60 hover:text-stone-900 active:scale-95 transition-all duration-150" href="#">
+<span class="material-symbols-outlined text-[20px]">edit_note</span>
+<span class="text-xs font-medium mt-0.5">Write</span>
+</a>
+<a class="flex flex-col items-center justify-center text-stone-500 px-3 py-1.5 rounded-lg hover:bg-stone-200/60 hover:text-stone-900 active:scale-95 transition-all duration-150" href="#">
+<span class="material-symbols-outlined text-[20px]">menu_book</span>
+<span class="text-xs font-medium mt-0.5">Read</span>
+</a>
+<a aria-current="page" class="flex flex-col items-center justify-center bg-primary/10 text-primary rounded-lg px-3 py-1.5 active:scale-95 transition-all duration-150" href="#">
+<span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">extension</span>
+<span class="text-xs font-medium mt-0.5">Extensions</span>
+</a>
+<button type="button" onclick="document.getElementById('more-menu').classList.toggle('hidden')" class="flex flex-col items-center justify-center text-stone-500 px-3 py-1.5 rounded-lg hover:bg-stone-200/60 hover:text-stone-900 active:scale-95 transition-all duration-150"><span class="material-symbols-outlined text-[20px]">more_horiz</span><span class="text-xs font-medium mt-0.5">More</span></button></nav>
+<script>
+    // Toggle switches
+    document.querySelectorAll('.toggle-switch').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const isChecked = btn.getAttribute('aria-checked') === 'true';
+        const knob = btn.querySelector('span');
+        btn.setAttribute('aria-checked', String(!isChecked));
+        if (!isChecked) {
+          btn.classList.remove('bg-stone-300');
+          btn.classList.add('bg-primary');
+          knob.classList.remove('translate-x-0');
+          knob.classList.add('translate-x-4');
+        } else {
+          btn.classList.remove('bg-primary');
+          btn.classList.add('bg-stone-300');
+          knob.classList.remove('translate-x-4');
+          knob.classList.add('translate-x-0');
+        }
+      });
+    });
+
+    // Radio cards
+    document.querySelectorAll('input[name="compiler-engine"]').forEach(radio => {
+      radio.addEventListener('change', () => {
+        document.querySelectorAll('.radio-card').forEach(card => {
+          card.classList.remove('border-primary', 'bg-primary/5');
+          card.classList.add('border-stone-200', 'bg-white');
+        });
+        const selectedCard = radio.closest('.radio-card');
+        selectedCard.classList.remove('border-stone-200', 'bg-white');
+        selectedCard.classList.add('border-primary', 'bg-primary/5');
+      });
+    });
+
+    // Pill tabs
+    document.querySelectorAll('.tab-pill').forEach(pill => {
+      pill.addEventListener('click', () => {
+        document.querySelectorAll('.tab-pill').forEach(p => {
+          p.classList.remove('bg-primary', 'text-white');
+          p.classList.add('bg-stone-200/70', 'text-stone-600');
+        });
+        pill.classList.remove('bg-stone-200/70', 'text-stone-600');
+        pill.classList.add('bg-primary', 'text-white');
+      });
+    });
+
+    // Test compile feedback
+    const compileBtn = document.getElementById('test-compile-btn');
+    const compileStatus = document.getElementById('compile-status');
+    compileBtn.addEventListener('click', () => {
+      compileStatus.classList.remove('hidden');
+    });
+  </script>
+
+
+</body></html>

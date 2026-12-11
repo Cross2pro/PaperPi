@@ -149,6 +149,10 @@
       padding: 4px 9px;
       font-size: 11.5px;
     }
+    .btn.xs {
+      padding: 2px 7px;
+      font-size: 10.5px;
+    }
 
     select.ctrl, input.ctrl {
       border: 1px solid var(--border-strong);
@@ -211,10 +215,10 @@
     }
 
     .hero-empty {
-      padding: 26px 22px;
+      padding: 24px 22px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 12px;
     }
     .hero-empty h2 {
       margin: 0;
@@ -392,26 +396,6 @@
       color: #FFFFFF;
     }
 
-    .sub-urls {
-      margin-top: 10px;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      align-items: center;
-      font-size: 11.5px;
-      color: var(--muted);
-    }
-    .chip-btn {
-      border: 1px solid var(--border);
-      background: var(--bg-subtle);
-      color: var(--ink);
-      border-radius: 5px;
-      padding: 2px 7px;
-      font-size: 11px;
-      cursor: pointer;
-    }
-    .chip-btn:hover { background: var(--bg-rail); }
-
     .issue-bar {
       padding: 10px 16px;
       border-bottom: 1px solid var(--border);
@@ -493,6 +477,17 @@
       font-weight: 500;
       color: var(--ink);
     }
+    .field-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .token-status-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
     .field-help {
       font-size: 11px;
       color: var(--muted);
@@ -558,14 +553,9 @@
       </div>
 
       <div class="toolbar-right">
-        <select id="providerSelect" class="ctrl" aria-label="Tunnel Provider">
-          <option value="auto" data-i18n="Auto Public Tunnel (Recommended · Auto-Fallback)">Auto Public Tunnel (Recommended · Auto-Fallback)</option>
-          <option value="cloudflared" data-i18n="Cloudflare Quick Tunnel">Cloudflare Quick Tunnel</option>
-          <option value="localhost-run" data-i18n="localhost.run (Built-in SSH · Free HTTPS)">localhost.run (Built-in SSH · Free HTTPS)</option>
-          <option value="pinggy" data-i18n="Pinggy.io (Built-in SSH :443 · Free HTTPS)">Pinggy.io (Built-in SSH :443 · Free HTTPS)</option>
-          <option value="cloudflared-named" data-i18n="Cloudflare Named Tunnel (Token)">Cloudflare Named Tunnel (Token)</option>
-          <option value="custom-cmd" data-i18n="Custom Tunnel Command (frpc / ngrok / ssh)">Custom Tunnel Command (frpc / ngrok / ssh)</option>
-          <option value="lan-direct" data-i18n="LAN / Direct Port (0.0.0.0)">LAN / Direct Port (0.0.0.0)</option>
+        <select id="providerSelect" class="ctrl" aria-label="Cloudflare Tunnel Mode">
+          <option value="cloudflared-named" data-i18n="Cloudflare Named Tunnel (Fixed Domain · Recommended)">Cloudflare Named Tunnel (Fixed Domain · Recommended)</option>
+          <option value="cloudflared" data-i18n="Cloudflare Quick Tunnel (Temporary)">Cloudflare Quick Tunnel (Temporary)</option>
         </select>
 
         <button id="toggleRunBtn" type="button" class="btn primary">Start Public Access</button>
@@ -582,19 +572,17 @@
           <!-- Hero Card when Stopped -->
           <section id="stoppedHeroCard" class="card">
             <div class="hero-empty">
-              <h2 data-i18n="Ready to expose PaperPi safely">Ready to expose PaperPi safely</h2>
-              <p data-i18n="Launch an authenticated reverse-proxy gateway and public tunnel with one click. Visitors must enter an expiring authorization code (10 min default) before reaching your workspace.">
-                Launch an authenticated reverse-proxy gateway and public tunnel with one click. Visitors must enter an expiring authorization code (10 min default) before reaching your workspace.
+              <h2 data-i18n="Ready to expose PaperPi via Cloudflare">Ready to expose PaperPi via Cloudflare</h2>
+              <p data-i18n="Launch a local authenticated reverse-proxy gateway behind Cloudflare Tunnel. Public visitors must enter an expiring authorization code (10 min default) before reaching your workspace.">
+                Launch a local authenticated reverse-proxy gateway behind Cloudflare Tunnel. Public visitors must enter an expiring authorization code (10 min default) before reaching your workspace.
               </p>
               <div class="pill-row">
                 <span id="cfDetectPill" class="info-pill">Cloudflared detected</span>
-                <span id="sshDetectPill" class="info-pill">OpenSSH detected</span>
+                <span id="tokenStatePill" class="info-pill">Tunnel Token not set</span>
                 <span id="guardPill" class="info-pill ok">Host route guard ON</span>
                 <span class="info-pill" data-i18n="Default 10 min TTL">Default 10 min TTL</span>
               </div>
-              <p class="field-help" data-i18n="Auto mode tries Cloudflare Quick Tunnel first and falls back to localhost.run or Pinggy.io automatically if Cloudflare rate-limits (429).">
-                Auto mode tries Cloudflare Quick Tunnel first and falls back to localhost.run or Pinggy.io automatically if Cloudflare rate-limits (429).
-              </p>
+              <p id="heroServiceHint" class="field-help mono"></p>
               <div>
                 <button id="heroStartBtn" type="button" class="btn primary" data-i18n="Start Public Access">Start Public Access</button>
               </div>
@@ -621,8 +609,6 @@
                   <a id="openUrlBtn" class="btn sm primary" href="#" target="_blank" rel="noopener noreferrer" data-i18n="Open">Open</a>
                 </div>
               </div>
-
-              <div id="subUrlsRow" class="sub-urls hidden"></div>
 
               <div class="auth-split">
                 <div class="code-panel">
@@ -708,6 +694,37 @@
               <button id="saveSettingsBtn" type="button" class="btn sm primary" data-i18n="Save Settings">Save Settings</button>
             </div>
             <div class="card-body">
+              <div id="tokenFieldWrap" class="field">
+                <div class="field-top">
+                  <label for="cfgTunnelToken" data-i18n="Tunnel Token">Tunnel Token</label>
+                  <div class="token-status-row">
+                    <span id="tokenSavedBadge" class="badge">Not set</span>
+                    <button id="clearTokenBtn" type="button" class="btn xs danger hidden" data-i18n="Clear">Clear</button>
+                  </div>
+                </div>
+                <input
+                  id="cfgTunnelToken"
+                  type="password"
+                  class="ctrl mono"
+                  autocomplete="off"
+                  placeholder="Paste Tunnel Token or cloudflared run command…"
+                />
+                <div class="field-help" data-i18n="Supports pasting raw token or full cloudflared command. Saved globally across restarts.">
+                  Supports pasting raw token or full cloudflared command. Saved globally across restarts.
+                </div>
+              </div>
+
+              <div id="customUrlFieldWrap" class="field">
+                <label for="cfgCustomUrl" data-i18n="Public Domain URL (Named Tunnel)">Public Domain URL (Named Tunnel)</label>
+                <input
+                  id="cfgCustomUrl"
+                  type="text"
+                  class="ctrl mono"
+                  placeholder="https://paper.example.com"
+                />
+                <div id="serviceTargetHint" class="field-help"></div>
+              </div>
+
               <div class="field">
                 <label for="cfgCodeTtl" data-i18n="Default Authorization Code TTL">Default Authorization Code TTL</label>
                 <select id="cfgCodeTtl" class="ctrl">
@@ -734,37 +751,6 @@
                 <input id="cfgPort" type="number" min="1" max="65535" class="ctrl mono" value="8790" />
               </div>
 
-              <div id="tokenFieldWrap" class="field hidden">
-                <label for="cfgTunnelToken" data-i18n="Tunnel Token">Tunnel Token</label>
-                <input
-                  id="cfgTunnelToken"
-                  type="password"
-                  class="ctrl mono"
-                  data-i18n-placeholder="Paste Cloudflare Tunnel Token…"
-                  placeholder="Paste Cloudflare Tunnel Token…"
-                />
-              </div>
-
-              <div id="customCmdFieldWrap" class="field hidden">
-                <label for="cfgCustomCmd" data-i18n="Custom Tunnel Command">Custom Tunnel Command</label>
-                <input
-                  id="cfgCustomCmd"
-                  type="text"
-                  class="ctrl mono"
-                  placeholder="ngrok http {{port}}"
-                />
-              </div>
-
-              <div id="customUrlFieldWrap" class="field hidden">
-                <label for="cfgCustomUrl" data-i18n="Custom Public URL (Optional)">Custom Public URL (Optional)</label>
-                <input
-                  id="cfgCustomUrl"
-                  type="text"
-                  class="ctrl mono"
-                  placeholder="https://paper.example.com"
-                />
-              </div>
-
               <label class="check-row">
                 <input id="cfgProtectHost" type="checkbox" checked />
                 <span data-i18n="Block host-level admin routes from public visitors (workspace switch, config, plugin settings)">
@@ -786,20 +772,12 @@
                   <span id="envCfVal" class="kv-v mono">—</span>
                 </div>
                 <div class="kv-item">
-                  <span class="kv-k">ssh</span>
-                  <span id="envSshVal" class="kv-v mono">—</span>
-                </div>
-                <div class="kv-item">
                   <span class="kv-k" data-i18n="Upstream Target">Upstream Target</span>
                   <span id="envUpstreamVal" class="kv-v mono">—</span>
                 </div>
                 <div class="kv-item">
                   <span class="kv-k" data-i18n="Local Auth Gateway">Local Auth Gateway</span>
                   <span id="envGatewayVal" class="kv-v mono">—</span>
-                </div>
-                <div class="kv-item">
-                  <span class="kv-k" data-i18n="LAN Addresses">LAN Addresses</span>
-                  <span id="envLanVal" class="kv-v mono">—</span>
                 </div>
               </div>
               <pre id="logsPre" class="logs mono hidden"></pre>
@@ -818,8 +796,8 @@
       var state = {
         data: null,
         busy: false,
-        actionMode: null, // "starting" | "stopping" | null
-        qrMode: "magic", // "magic" | "url"
+        actionMode: null,
+        qrMode: "magic",
         showLogs: false,
         confirmRevokeAll: false,
         confirmTimer: null,
@@ -837,14 +815,14 @@
         stoppedHeroCard: document.getElementById("stoppedHeroCard"),
         heroStartBtn: document.getElementById("heroStartBtn"),
         cfDetectPill: document.getElementById("cfDetectPill"),
-        sshDetectPill: document.getElementById("sshDetectPill"),
+        tokenStatePill: document.getElementById("tokenStatePill"),
         guardPill: document.getElementById("guardPill"),
+        heroServiceHint: document.getElementById("heroServiceHint"),
         liveHeroCard: document.getElementById("liveHeroCard"),
         activeProviderBadge: document.getElementById("activeProviderBadge"),
         publicUrlLink: document.getElementById("publicUrlLink"),
         copyUrlBtn: document.getElementById("copyUrlBtn"),
         openUrlBtn: document.getElementById("openUrlBtn"),
-        subUrlsRow: document.getElementById("subUrlsRow"),
         refreshCodeBtn: document.getElementById("refreshCodeBtn"),
         primaryCodeText: document.getElementById("primaryCodeText"),
         codeProgressBar: document.getElementById("codeProgressBar"),
@@ -868,18 +846,17 @@
         cfgSessionTtl: document.getElementById("cfgSessionTtl"),
         cfgPort: document.getElementById("cfgPort"),
         cfgTunnelToken: document.getElementById("cfgTunnelToken"),
-        cfgCustomCmd: document.getElementById("cfgCustomCmd"),
         cfgCustomUrl: document.getElementById("cfgCustomUrl"),
         cfgProtectHost: document.getElementById("cfgProtectHost"),
         tokenFieldWrap: document.getElementById("tokenFieldWrap"),
-        customCmdFieldWrap: document.getElementById("customCmdFieldWrap"),
+        tokenSavedBadge: document.getElementById("tokenSavedBadge"),
+        clearTokenBtn: document.getElementById("clearTokenBtn"),
         customUrlFieldWrap: document.getElementById("customUrlFieldWrap"),
+        serviceTargetHint: document.getElementById("serviceTargetHint"),
         toggleLogsBtn: document.getElementById("toggleLogsBtn"),
         envCfVal: document.getElementById("envCfVal"),
-        envSshVal: document.getElementById("envSshVal"),
         envUpstreamVal: document.getElementById("envUpstreamVal"),
         envGatewayVal: document.getElementById("envGatewayVal"),
-        envLanVal: document.getElementById("envLanVal"),
         logsPre: document.getElementById("logsPre")
       };
 
@@ -903,21 +880,20 @@
       }
 
       function syncProviderFieldVisibility(provider) {
-        els.tokenFieldWrap.classList.toggle("hidden", provider !== "cloudflared-named");
-        els.customCmdFieldWrap.classList.toggle("hidden", provider !== "custom-cmd");
-        var autoUrlProviders = ["auto", "cloudflared", "localhost-run", "pinggy"];
-        els.customUrlFieldWrap.classList.toggle("hidden", autoUrlProviders.indexOf(provider) !== -1);
+        var isNamed = provider === "cloudflared-named";
+        els.tokenFieldWrap.classList.toggle("hidden", !isNamed);
+        els.customUrlFieldWrap.classList.toggle("hidden", !isNamed);
+        els.tokenStatePill.classList.toggle("hidden", !isNamed);
+        els.heroServiceHint.classList.toggle("hidden", !isNamed);
       }
 
       function hydrateSettingsInputs(settings) {
         if (!settings || state.settingsDirty) return;
-        els.providerSelect.value = settings.provider || "auto";
+        els.providerSelect.value = settings.provider || "cloudflared-named";
         els.cfgCodeTtl.value = String(settings.codeTtlMinutes || 10);
         els.issueTtlSelect.value = String(settings.codeTtlMinutes || 10);
         els.cfgSessionTtl.value = String(settings.sessionTtlMinutes || 120);
         els.cfgPort.value = String(settings.gatewayPort || 8790);
-        els.cfgTunnelToken.value = settings.tunnelToken || "";
-        els.cfgCustomCmd.value = settings.customCommand || "";
         els.cfgCustomUrl.value = settings.customPublicUrl || "";
         els.cfgProtectHost.checked = settings.protectHostRoutes !== false;
         syncProviderFieldVisibility(els.providerSelect.value);
@@ -936,16 +912,19 @@
       }
 
       function collectSettingsFromForm() {
-        return {
+        var payload = {
           provider: els.providerSelect.value,
           codeTtlMinutes: Number(els.cfgCodeTtl.value || 10),
           sessionTtlMinutes: Number(els.cfgSessionTtl.value || 120),
           gatewayPort: Number(els.cfgPort.value || 8790),
-          tunnelToken: els.cfgTunnelToken.value,
-          customCommand: els.cfgCustomCmd.value,
           customPublicUrl: els.cfgCustomUrl.value,
           protectHostRoutes: els.cfgProtectHost.checked
         };
+        var newToken = els.cfgTunnelToken.value.trim();
+        if (newToken) {
+          payload.tunnelToken = newToken;
+        }
+        return payload;
       }
 
       async function handleStart() {
@@ -964,6 +943,7 @@
           if (res.ok) {
             state.data = body;
             state.settingsDirty = false;
+            els.cfgTunnelToken.value = "";
           } else if (body.status) {
             state.data = body.status;
           }
@@ -1165,19 +1145,44 @@
         if (!d) return;
         var now = Date.now();
         var t = d.tunnel || {};
+        var settings = d.settings || {};
         var isRunning = t.state === "running";
         var isStarting = state.actionMode === "starting" || t.state === "starting";
         var isStopping = state.actionMode === "stopping";
         var isError = t.state === "error";
+        var hasToken = Boolean(settings.hasTunnelToken);
+        var portNum = Number(els.cfgPort.value || settings.gatewayPort || 8790);
 
-        var resolvedProv = t.activeProvider || t.provider;
+        syncProviderFieldVisibility(els.providerSelect.value);
+
+        // Token status indicator
+        if (hasToken) {
+          els.tokenSavedBadge.className = "badge active";
+          els.tokenSavedBadge.textContent = settings.maskedTunnelToken
+            ? tx("Saved: " + settings.maskedTunnelToken)
+            : tx("Saved");
+          els.clearTokenBtn.classList.remove("hidden");
+          els.cfgTunnelToken.placeholder = tx("Token saved (leave blank to keep)");
+          els.tokenStatePill.textContent = tx("Tunnel Token saved");
+          els.tokenStatePill.className = "info-pill ok";
+        } else {
+          els.tokenSavedBadge.className = "badge warn";
+          els.tokenSavedBadge.textContent = tx("Not set");
+          els.clearTokenBtn.classList.add("hidden");
+          els.cfgTunnelToken.placeholder = tx("Paste Tunnel Token or cloudflared run command…");
+          els.tokenStatePill.textContent = tx("Tunnel Token not set");
+          els.tokenStatePill.className = "info-pill warn";
+        }
+
+        els.serviceTargetHint.textContent = tx("Point Cloudflare Public Hostname Service to http://127.0.0.1:" + portNum);
+        els.heroServiceHint.textContent = tx("Cloudflare Zero Trust Service URL: http://127.0.0.1:" + portNum);
 
         // Status chip
         els.statusChip.className = "status-chip" + (isRunning ? " ok" : isError ? " err" : isStarting ? " starting" : "");
         els.statusLabel.textContent = isStarting
           ? tx("Starting…")
           : isRunning
-            ? tx(resolvedProv === "lan-direct" ? "LAN Live" : "Public Live")
+            ? tx("Public Live")
             : isError
               ? tx("Error")
               : tx("Offline");
@@ -1193,24 +1198,28 @@
           els.toggleRunBtn.textContent = isStarting ? tx("Starting…") : tx("Start Public Access");
         }
 
-        // Error banner with quick-recovery action for Cloudflare 429
+        // Error banner
         if (t.error) {
           els.errorBanner.innerHTML = "";
           var errMsgEl = document.createElement("div");
           errMsgEl.textContent = t.error;
           els.errorBanner.appendChild(errMsgEl);
-          if (/429|Tunnelstore/i.test(t.error) && els.providerSelect.value !== "auto") {
+          if (/429|Tunnelstore/i.test(t.error) && els.providerSelect.value === "cloudflared") {
             var retryRow = document.createElement("div");
             retryRow.style.marginTop = "8px";
             var switchBtn = document.createElement("button");
             switchBtn.type = "button";
             switchBtn.className = "btn sm primary";
-            switchBtn.textContent = tx("Switch to Auto Fallback & Retry");
+            switchBtn.textContent = tx("Switch to Named Tunnel");
             switchBtn.onclick = function () {
-              els.providerSelect.value = "auto";
-              syncProviderFieldVisibility("auto");
+              els.providerSelect.value = "cloudflared-named";
+              syncProviderFieldVisibility("cloudflared-named");
               state.settingsDirty = false;
-              void handleStart();
+              if (hasToken) {
+                void handleStart();
+              } else {
+                els.cfgTunnelToken.focus();
+              }
             };
             retryRow.appendChild(switchBtn);
             els.errorBanner.appendChild(retryRow);
@@ -1222,12 +1231,9 @@
 
         // Environment pills
         var cf = d.environment && d.environment.cloudflared;
-        var sshEnv = d.environment && d.environment.ssh;
         els.cfDetectPill.textContent = cf && cf.detected ? tx("Cloudflared detected") : tx("Cloudflared missing");
         els.cfDetectPill.className = "info-pill " + (cf && cf.detected ? "ok" : "warn");
-        els.sshDetectPill.textContent = sshEnv && sshEnv.detected ? tx("OpenSSH detected") : tx("OpenSSH missing");
-        els.sshDetectPill.className = "info-pill " + (sshEnv && sshEnv.detected ? "ok" : "warn");
-        var protectOn = d.settings && d.settings.protectHostRoutes !== false;
+        var protectOn = settings.protectHostRoutes !== false;
         els.guardPill.textContent = protectOn ? tx("Host route guard ON") : tx("Host route guard OFF");
         els.guardPill.className = "info-pill " + (protectOn ? "ok" : "warn");
 
@@ -1236,47 +1242,18 @@
         els.liveHeroCard.classList.toggle("hidden", !isRunning);
 
         if (isRunning) {
-          var provLabels = {
-            "cloudflared": "via Cloudflare",
-            "localhost-run": "via localhost.run",
-            "pinggy": "via Pinggy",
-            "cloudflared-named": "via Cloudflare Named",
-            "custom-cmd": "via Custom Tunnel",
-            "lan-direct": "via LAN"
-          };
-          var badgeLabel = provLabels[resolvedProv] || "";
-          if (badgeLabel) {
-            els.activeProviderBadge.textContent = tx(badgeLabel);
-            els.activeProviderBadge.classList.remove("hidden");
-          } else {
-            els.activeProviderBadge.classList.add("hidden");
-          }
-          var baseUrl = t.publicUrl || (t.lanUrls && t.lanUrls[0]) || (d.gateway && d.gateway.url) || "";
-          els.publicUrlLink.textContent = baseUrl || "—";
-          els.publicUrlLink.href = baseUrl || "#";
-          els.openUrlBtn.href = baseUrl || "#";
+          els.activeProviderBadge.textContent = tx(
+            t.provider === "cloudflared-named" ? "Named Tunnel" : "Quick Tunnel"
+          );
+          els.activeProviderBadge.classList.remove("hidden");
+
+          var baseUrl = t.publicUrl || (d.gateway && d.gateway.url) || "";
+          els.publicUrlLink.textContent = baseUrl || tx("Set Public Domain URL in settings to display link");
+          els.publicUrlLink.href = t.publicUrl || "#";
+          els.openUrlBtn.href = t.publicUrl || "#";
+          els.openUrlBtn.classList.toggle("hidden", !t.publicUrl);
 
           els.copyUrlBtn.onclick = function () { copyWithFeedback(baseUrl, els.copyUrlBtn, "Copy"); };
-
-          // Sub URLs (LAN / gateway)
-          var lanList = t.lanUrls || [];
-          if (lanList.length > 0 && baseUrl !== lanList[0]) {
-            els.subUrlsRow.innerHTML = "";
-            var lbl = document.createElement("span");
-            lbl.textContent = tx("LAN Addresses") + ":";
-            els.subUrlsRow.appendChild(lbl);
-            lanList.slice(0, 3).forEach(function (u) {
-              var cb = document.createElement("button");
-              cb.type = "button";
-              cb.className = "chip-btn mono";
-              cb.textContent = u;
-              cb.onclick = function () { copyWithFeedback(u, cb, u); };
-              els.subUrlsRow.appendChild(cb);
-            });
-            els.subUrlsRow.classList.remove("hidden");
-          } else {
-            els.subUrlsRow.classList.add("hidden");
-          }
 
           var pCode = d.primaryCode;
           if (pCode) {
@@ -1328,13 +1305,8 @@
         els.envCfVal.textContent = cf && cf.detected
           ? (cf.version || cf.path)
           : tx("Not found");
-        els.envSshVal.textContent = sshEnv && sshEnv.detected
-          ? (sshEnv.version || sshEnv.path)
-          : tx("Not found");
         els.envUpstreamVal.textContent = d.upstream || "—";
         els.envGatewayVal.textContent = d.gateway && d.gateway.listening ? d.gateway.url : tx("Offline");
-        var envLans = (d.environment && d.environment.lanAddresses) || [];
-        els.envLanVal.textContent = envLans.length > 0 ? envLans.join(", ") : "—";
 
         els.toggleLogsBtn.textContent = state.showLogs ? tx("Hide Logs") : tx("Show Logs");
         els.logsPre.classList.toggle("hidden", !state.showLogs);
@@ -1350,9 +1322,13 @@
       els.providerSelect.addEventListener("change", function () {
         state.settingsDirty = true;
         syncProviderFieldVisibility(els.providerSelect.value);
+        render();
       });
-      [els.cfgCodeTtl, els.cfgSessionTtl, els.cfgPort, els.cfgTunnelToken, els.cfgCustomCmd, els.cfgCustomUrl, els.cfgProtectHost].forEach(function (el) {
-        el.addEventListener("input", function () { state.settingsDirty = true; });
+      [els.cfgCodeTtl, els.cfgSessionTtl, els.cfgPort, els.cfgTunnelToken, els.cfgCustomUrl, els.cfgProtectHost].forEach(function (el) {
+        el.addEventListener("input", function () {
+          state.settingsDirty = true;
+          if (el === els.cfgPort) render();
+        });
         el.addEventListener("change", function () { state.settingsDirty = true; });
       });
 
@@ -1423,12 +1399,25 @@
         var body = await res.json().catch(function () { return {}; });
         state.settingsDirty = false;
         state.savedFeedback = true;
+        els.cfgTunnelToken.value = "";
         if (body.status) { state.data = body.status; }
         render();
         setTimeout(function () {
           state.savedFeedback = false;
           render();
         }, 1500);
+      });
+
+      els.clearTokenBtn.addEventListener("click", async function () {
+        var res = await fetch(BASE + "/settings", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ clearTunnelToken: true })
+        });
+        var body = await res.json().catch(function () { return {}; });
+        els.cfgTunnelToken.value = "";
+        if (body.status) { state.data = body.status; }
+        render();
       });
 
       els.toggleLogsBtn.addEventListener("click", function () {

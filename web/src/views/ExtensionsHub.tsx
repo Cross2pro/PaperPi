@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { api } from "../api/client";
 import { useI18n } from "../i18n/I18nContext";
+import { useLayout } from "../layout/LayoutContext";
 import type {
   CompileResult,
   PiLoginRequest,
@@ -91,6 +92,7 @@ export function ExtensionsHub({
   onCompileResult,
 }: ExtensionsHubProps) {
   const { t, tx } = useI18n();
+  const { isMobile } = useLayout();
   const [section, setSection] = useState<HubSection>(initialSection);
 
   useEffect(() => {
@@ -348,7 +350,11 @@ export function ExtensionsHub({
             return (
               <div
                 key={field.key}
-                className="grid grid-cols-1 md:grid-cols-2 gap-3"
+                className={
+                  isMobile
+                    ? "grid grid-cols-1 gap-2.5"
+                    : "grid grid-cols-1 md:grid-cols-2 gap-3"
+                }
               >
                 {field.options.map((opt) => {
                   const selected = val === opt.value;
@@ -517,9 +523,13 @@ export function ExtensionsHub({
                 type="button"
                 onClick={() => void handleRunTestCompile()}
                 disabled={testCompiling}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-[#E7E5E0] bg-white hover:bg-[#F3F1EC] text-[12px] font-medium text-[#1A1A1A] cursor-pointer disabled:opacity-50"
+                className={
+                  isMobile
+                    ? "w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[#2B4C7E] hover:bg-[#223D66] text-[12px] font-medium text-white cursor-pointer disabled:opacity-50"
+                    : "inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-[#E7E5E0] bg-white hover:bg-[#F3F1EC] text-[12px] font-medium text-[#1A1A1A] cursor-pointer disabled:opacity-50"
+                }
               >
-                <Play className="w-3.5 h-3.5 text-[#2B4C7E]" />
+                <Play className={`w-3.5 h-3.5 ${isMobile ? "text-white" : "text-[#2B4C7E]"}`} />
                 {testCompiling
                   ? t("hub.compiler.compiling")
                   : tx(schema.testAction.label)}
@@ -619,41 +629,75 @@ export function ExtensionsHub({
 
   return (
     <div className="flex-1 overflow-y-auto bg-[#F9F8F6]">
-      <div className="w-full max-w-[1060px] mx-auto px-6 py-8 flex flex-col md:flex-row gap-8">
-        {/* Left Navigation Rail (200px) matching Stitch 03-extensions-hub */}
-        <aside className="w-full md:w-[200px] shrink-0 space-y-1">
-          <div className="px-2.5 pb-3 mb-2 border-b border-[#E7E5E0]">
-            <h1 className="text-[14px] font-semibold text-[#1A1A1A]">
-              {t("hub.settings")}
-            </h1>
-            <p className="text-[12px] text-[#6B6862] mt-0.5">
-              {t("hub.subtitle")}
-            </p>
-          </div>
-          <nav className="space-y-0.5">
-            {navItems.map((item) => {
-              const active = section === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setSection(item.id)}
-                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded text-[13px] transition-colors cursor-pointer ${
-                    active
-                      ? "bg-[#F3F1EC] text-[#2B4C7E] font-medium"
-                      : "text-[#6B6862] hover:bg-[#F3F1EC] hover:text-[#1A1A1A]"
-                  }`}
-                >
-                  {item.icon}
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </aside>
+      {/* Stitch 06 Mobile Horizontal Scrollable Pill Tab Bar */}
+      {isMobile && (
+        <nav
+          aria-label={t("hub.settings")}
+          className="sticky top-0 z-20 flex items-center gap-1.5 px-3 py-2 overflow-x-auto no-scrollbar bg-[#F9F8F6]/95 backdrop-blur-sm border-b border-[#E7E5E0]/70"
+        >
+          {navItems.map((item) => {
+            const active = section === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setSection(item.id)}
+                className={`shrink-0 px-3 py-1 rounded-full text-[12px] font-medium transition-colors cursor-pointer ${
+                  active
+                    ? "bg-[#2B4C7E] text-white"
+                    : "bg-[#EAE7E0]/80 text-[#6B6862] hover:bg-[#E2DFD7] hover:text-[#1A1A1A]"
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </nav>
+      )}
+
+      <div
+        className={
+          isMobile
+            ? "w-full max-w-lg mx-auto px-3 pt-3 pb-6 flex flex-col gap-4"
+            : "w-full max-w-[1060px] mx-auto px-6 py-8 flex flex-col md:flex-row gap-8"
+        }
+      >
+        {/* Left Navigation Rail (200px) matching Stitch 03-extensions-hub (hidden on mobile) */}
+        {!isMobile && (
+          <aside className="w-full md:w-[200px] shrink-0 space-y-1">
+            <div className="px-2.5 pb-3 mb-2 border-b border-[#E7E5E0]">
+              <h1 className="text-[14px] font-semibold text-[#1A1A1A]">
+                {t("hub.settings")}
+              </h1>
+              <p className="text-[12px] text-[#6B6862] mt-0.5">
+                {t("hub.subtitle")}
+              </p>
+            </div>
+            <nav className="space-y-0.5">
+              {navItems.map((item) => {
+                const active = section === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSection(item.id)}
+                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded text-[13px] transition-colors cursor-pointer ${
+                      active
+                        ? "bg-[#F3F1EC] text-[#2B4C7E] font-medium"
+                        : "text-[#6B6862] hover:bg-[#F3F1EC] hover:text-[#1A1A1A]"
+                    }`}
+                  >
+                    {item.icon}
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </aside>
+        )}
 
         {/* Right Main Column */}
-        <div className="flex-1 min-w-0 space-y-6">
+        <div className={isMobile ? "flex-1 min-w-0 space-y-4" : "flex-1 min-w-0 space-y-6"}>
           {/* 1. Academic Skills (.paperpi/skills/) */}
           {(section === "skills" || section === "plugins") && (
             <section className="bg-white border border-[#E7E5E0] rounded-lg overflow-hidden">

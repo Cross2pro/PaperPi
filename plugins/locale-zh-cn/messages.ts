@@ -419,6 +419,21 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
     "将 PaperPi 指向包含你的 LaTeX 手稿、学术技能与插件的任意本地目录。",
   "hub.workspace.openFolder": "打开目录",
   "hub.workspace.switched": "已切换工作区至 {path}",
+
+  "mobile.tab.editor": "编辑器",
+  "mobile.tab.pdfPreview": "PDF 预览",
+  "mobile.tab.paper": "论文",
+  "mobile.tab.piChat": "Pi 对话",
+  "mobile.tab.more": "更多",
+  "mobile.library": "文献库",
+  "mobile.files": "文件",
+  "mobile.close": "关闭",
+  "mobile.settingsTitle": "PaperPi · 设置",
+  "mobile.backToWorkspace": "返回工作区",
+  "mobile.more.blocksHeading": "工作台积木",
+  "mobile.more.quickActions": "快捷控制",
+  "mobile.regionSelect": "框选区域",
+  "mobile.piAssistant": "Pi 助手",
 };
 
 export const ZH_CN_CORE_TEXT_OVERRIDES: Record<string, string> = {

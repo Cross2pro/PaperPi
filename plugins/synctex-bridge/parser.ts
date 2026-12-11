@@ -116,11 +116,44 @@ function computePageFrames(
   index: SyncTexIndex,
 ): void {
   for (const [page, pageNodes] of index.nodesByPage.entries()) {
+    // First mark unscaled internal graphic transform boxes (children of zero-width
+    // scaling hboxes emitted by XeTeX/Tectonic graphicx, which carry unscaled XObject coords).
+    for (const n of pageNodes) {
+      if (n.widthPt > 20 || n.heightPt > 20) {
+        let p = n.parentId;
+        let steps = 0;
+        while (p !== null && steps < 6) {
+          steps++;
+          const parent = index.nodesById[p];
+          if (!parent) break;
+          if (
+            parent.kind === "hbox" &&
+            parent.widthPt <= 0.1 &&
+            parent.heightPt > 20
+          ) {
+            n.isPageFrame = true;
+            break;
+          }
+          p = parent.parentId;
+        }
+      }
+    }
+
     let maxW = 0;
     let maxH = 0;
     for (const n of pageNodes) {
-      if (n.widthPt > maxW) maxW = n.widthPt;
-      if (n.heightPt > maxH) maxH = n.heightPt;
+      if (n.isPageFrame) continue;
+      if (n.depth <= 3) {
+        if (n.widthPt > maxW) maxW = n.widthPt;
+        if (n.heightPt > maxH) maxH = n.heightPt;
+      }
+    }
+    if (maxW <= 0 || maxH <= 0) {
+      for (const n of pageNodes) {
+        if (n.isPageFrame) continue;
+        if (n.widthPt > maxW) maxW = n.widthPt;
+        if (n.heightPt > maxH) maxH = n.heightPt;
+      }
     }
     index.pageDimensions.set(page, {
       widthPt: maxW || 612,
@@ -130,9 +163,10 @@ function computePageFrames(
     // Build quick subtree line/tag diversity helper bottom-up or lazily
     const collectSubtreeMeta = (
       root: SyncTexBoxNode,
-    ): { files: Set<string>; lineSpanCount: number } => {
+    ): { files: Set<string>; lineSpanCount: number; hasTallVbox: boolean } => {
       const files = new Set<string>();
       const lines = new Set<string>();
+      let hasTallVbox = false;
       const stack = [root.id];
       let steps = 0;
       while (stack.length > 0 && steps < 600) {
@@ -140,6 +174,9 @@ function computePageFrames(
         const id = stack.pop()!;
         const node = index.nodesById[id];
         if (!node) continue;
+        if (node.id !== root.id && node.kind === "vbox" && node.heightPt > 120) {
+          hasTallVbox = true;
+        }
         const rel = resolveRelInputPath(index, node.tag);
         if (rel) {
           files.add(rel);
@@ -147,10 +184,11 @@ function computePageFrames(
         }
         for (const cid of node.childrenIds) stack.push(cid);
       }
-      return { files, lineSpanCount: lines.size };
+      return { files, lineSpanCount: lines.size, hasTallVbox };
     };
 
     for (const n of pageNodes) {
+      if (n.isPageFrame) continue;
       const rel = resolveRelInputPath(index, n.tag);
       if (!rel) {
         n.isPageFrame = true;
@@ -160,15 +198,28 @@ function computePageFrames(
       const isContainerKind = n.kind === "vbox" || n.kind === "hbox";
       if (!isContainerKind) continue;
 
-      // Giant hboxes (>180pt tall) only happen for twocolumn column wrappers or page output boxes
+      // Two-column column-wrapper / page output hboxes contain tall vboxes or span multiple lines,
+      // whereas tall \includegraphics hboxes (>180pt) have a single source line and no tall vbox children.
       if (n.kind === "hbox" && n.heightPt > 180) {
-        n.isPageFrame = true;
+        const sub = collectSubtreeMeta(n);
+        if (
+          sub.files.size > 1 ||
+          sub.lineSpanCount > 2 ||
+          sub.hasTallVbox ||
+          (maxH > 0 && n.heightPt > maxH * 0.72)
+        ) {
+          n.isPageFrame = true;
+        }
         continue;
       }
 
       if (n.kind === "vbox" && maxH > 0 && n.heightPt > maxH * 0.68) {
         const sub = collectSubtreeMeta(n);
-        if (sub.files.size > 1 || sub.lineSpanCount > 15 || (n.depth <= 1 && n.widthPt > maxW * 0.8)) {
+        if (
+          sub.files.size > 1 ||
+          sub.lineSpanCount > 15 ||
+          (n.depth <= 2 && n.widthPt > maxW * 0.7)
+        ) {
           n.isPageFrame = true;
         }
       }
@@ -553,6 +604,51 @@ function unionRects(rects: PdfRectPt[]): PdfRectPt | null {
   };
 }
 
+function isBoxContainedIn(
+  inner: Pick<PdfRectPt, "page" | "xPt" | "yPt" | "widthPt" | "heightPt">,
+  outer: Pick<PdfRectPt, "page" | "xPt" | "yPt" | "widthPt" | "heightPt">,
+  tolPt = 2,
+): boolean {
+  if (inner.page !== outer.page) return false;
+  const innerArea = Math.max(1, inner.widthPt * inner.heightPt);
+  const outerArea = Math.max(1, outer.widthPt * outer.heightPt);
+  if (outerArea <= innerArea * 1.05) return false;
+  return (
+    inner.xPt >= outer.xPt - tolPt &&
+    inner.yPt >= outer.yPt - tolPt &&
+    inner.xPt + inner.widthPt <= outer.xPt + outer.widthPt + tolPt &&
+    inner.yPt + inner.heightPt <= outer.yPt + outer.heightPt + tolPt
+  );
+}
+
+function rectOverlapCoverage(inner: PdfRectPt, outer: PdfRectPt): number {
+  if (inner.page !== outer.page) return 0;
+  const x0 = Math.max(inner.xPt, outer.xPt);
+  const y0 = Math.max(inner.yPt, outer.yPt);
+  const x1 = Math.min(inner.xPt + inner.widthPt, outer.xPt + outer.widthPt);
+  const y1 = Math.min(inner.yPt + inner.heightPt, outer.yPt + outer.heightPt);
+  if (x1 <= x0 || y1 <= y0) return 0;
+  const innerArea = Math.max(1, inner.widthPt * inner.heightPt);
+  return ((x1 - x0) * (y1 - y0)) / innerArea;
+}
+
+function pruneContainedRects(rects: PdfRectPt[]): PdfRectPt[] {
+  if (rects.length <= 1) return rects;
+  return rects.filter((r, idx) => {
+    const rArea = Math.max(1, r.widthPt * r.heightPt);
+    for (let j = 0; j < rects.length; j++) {
+      if (j === idx) continue;
+      const o = rects[j];
+      if (o.page !== r.page) continue;
+      const oArea = Math.max(1, o.widthPt * o.heightPt);
+      if (oArea > rArea * 1.05 && rectOverlapCoverage(r, o) >= 0.85) {
+        return false;
+      }
+    }
+    return true;
+  });
+}
+
 function clusterBoxesToRects(
   boxes: SyncTexBoxNode[],
   kind: SemanticElementKind | "raw",
@@ -561,7 +657,18 @@ function clusterBoxesToRects(
   if (boxes.length === 0) return [];
 
   const nonZero = boxes.filter((b) => b.widthPt > 0.5 || b.heightPt > 0.5);
-  const pool = nonZero.length > 0 ? nonZero : boxes;
+  const rawPool = nonZero.length > 0 ? nonZero : boxes;
+
+  // Strip nested inner sub-boxes (e.g. inline math/font hboxes inside a full-width
+  // caption or heading line) before column-band bucketing so they cannot create
+  // phantom split left/right highlight boxes inside a full-width rect.
+  const pool =
+    rawPool.length > 1
+      ? rawPool.filter(
+          (b, idx) =>
+            !rawPool.some((other, j) => j !== idx && isBoxContainedIn(b, other)),
+        )
+      : rawPool;
 
   // Group by (page, columnBand)
   const groups = new Map<string, SyncTexBoxNode[]>();
@@ -645,7 +752,7 @@ function clusterBoxesToRects(
     if (cur) result.push(cur);
   }
 
-  return result;
+  return pruneContainedRects(result);
 }
 
 function collectSubtreeIds(index: SyncTexIndex, rootId: number): number[] {
@@ -659,6 +766,209 @@ function collectSubtreeIds(index: SyncTexIndex, rootId: number): number[] {
     for (const cid of node.childrenIds) stack.push(cid);
   }
   return out;
+}
+
+function hasAnyVboxDescendant(
+  index: SyncTexIndex,
+  root: SyncTexBoxNode,
+): boolean {
+  const stack = [...root.childrenIds];
+  let steps = 0;
+  while (stack.length > 0 && steps < 400) {
+    steps++;
+    const id = stack.pop()!;
+    const node = index.nodesById[id];
+    if (!node || node.isPageFrame) continue;
+    if (node.kind === "vbox" || node.kind === "void-vbox") return true;
+    for (const cid of node.childrenIds) stack.push(cid);
+  }
+  return false;
+}
+
+function isPureGraphicHbox(
+  index: SyncTexIndex,
+  node: SyncTexBoxNode,
+): boolean {
+  if (node.isPageFrame) return false;
+  if (node.kind !== "hbox" && node.kind !== "void-hbox") return false;
+  if (node.heightPt < 35 || node.widthPt < 30) return false;
+  return !hasAnyVboxDescendant(index, node);
+}
+
+function containsGraphicDescendant(
+  index: SyncTexIndex,
+  root: SyncTexBoxNode,
+): boolean {
+  if (isPureGraphicHbox(index, root)) return true;
+  const stack = [...root.childrenIds];
+  let steps = 0;
+  while (stack.length > 0 && steps < 400) {
+    steps++;
+    const id = stack.pop()!;
+    const node = index.nodesById[id];
+    if (!node || node.isPageFrame) continue;
+    if (isPureGraphicHbox(index, node)) return true;
+    for (const cid of node.childrenIds) stack.push(cid);
+  }
+  return false;
+}
+
+/**
+ * Isolate a figure/table block inside a TeX macro-argument wrapper such as
+ * `\twocolumn[{ \maketitle \begin{center} \includegraphics ... \captionof{figure}{...} \end{center} }]`,
+ * where TeX stamps every node inside the wrapper onto the closing delimiter line.
+ */
+function extractMacroWrapperNodes(
+  index: SyncTexIndex,
+  wrapperNodes: SyncTexBoxNode[],
+  block: LatexSemanticBlock,
+  claimedNodeIds: Set<number>,
+): SyncTexBoxNode[] {
+  const available = wrapperNodes.filter(
+    (n) => !claimedNodeIds.has(n.id) && !n.isPageFrame,
+  );
+  if (available.length === 0) return [];
+
+  // Find the top-level wrapper vbox and drill down single-child vbox wrappers
+  // (e.g. \twocolumn outer vbox -> inner vbox holding [title, authors, spacer, graphic, caption]).
+  const vboxes = available
+    .filter((n) => n.kind === "vbox" && n.widthPt > 40 && n.heightPt > 20)
+    .sort((a, b) => a.depth - b.depth || b.heightPt - a.heightPt);
+
+  let container = vboxes[0] || null;
+  while (container) {
+    const directVboxChildren = container.childrenIds
+      .map((id) => index.nodesById[id])
+      .filter(
+        (c): c is SyncTexBoxNode =>
+          Boolean(c) &&
+          !c.isPageFrame &&
+          (c.kind === "vbox" || c.kind === "hbox") &&
+          c.widthPt > 10 &&
+          c.heightPt > 2,
+      );
+    if (
+      directVboxChildren.length === 1 &&
+      directVboxChildren[0].kind === "vbox"
+    ) {
+      container = directVboxChildren[0];
+    } else {
+      break;
+    }
+  }
+
+  if (!container) return [];
+
+  const allDirectChildren = container.childrenIds
+    .map((id) => index.nodesById[id])
+    .filter(
+      (c): c is SyncTexBoxNode =>
+        Boolean(c) && !c.isPageFrame && !claimedNodeIds.has(c.id),
+    );
+
+  const visibleChildren = allDirectChildren
+    .filter(
+      (c) =>
+        (c.kind === "hbox" || c.kind === "void-hbox" || c.kind === "vbox") &&
+        c.widthPt > 4 &&
+        c.heightPt > 2,
+    )
+    .sort((a, b) => a.yPt - b.yPt);
+
+  if (visibleChildren.length === 0) return [];
+
+  if (!block.meta.hasPrecedingMaketitle) {
+    return visibleChildren;
+  }
+
+  // Separate teaser graphic + caption from preceding \maketitle title/author boxes.
+  if (block.kind === "figure") {
+    let graphicIdx = visibleChildren.findIndex((c) =>
+      containsGraphicDescendant(index, c),
+    );
+
+    if (graphicIdx === -1) {
+      // Fallback for non-\includegraphics graphics (e.g. TikZ inside a vbox):
+      // locate first visible child after an empty \begin{center} spacer following title/authors.
+      let seenVisible = false;
+      let sawSpacerAfterVisible = false;
+      for (const child of allDirectChildren) {
+        const isVis = child.widthPt > 4 && child.heightPt > 2;
+        if (isVis) {
+          if (sawSpacerAfterVisible) {
+            graphicIdx = visibleChildren.findIndex((v) => v.id === child.id);
+            break;
+          }
+          seenVisible = true;
+        } else if (
+          seenVisible &&
+          child.kind === "hbox" &&
+          child.widthPt > 40 &&
+          child.heightPt <= 0.5
+        ) {
+          sawSpacerAfterVisible = true;
+        }
+      }
+    }
+
+    if (graphicIdx === -1 && visibleChildren.length >= 2) {
+      // Secondary fallback: pick tallest non-title child (heightPt >= 60)
+      let bestIdx = -1;
+      let bestH = 60;
+      for (let idx = 1; idx < visibleChildren.length; idx++) {
+        if (visibleChildren[idx].heightPt >= bestH) {
+          bestH = visibleChildren[idx].heightPt;
+          bestIdx = idx;
+        }
+      }
+      graphicIdx = bestIdx;
+    }
+
+    if (graphicIdx !== -1) {
+      const startChildIdx =
+        block.meta.captionBeforeGraphic && graphicIdx > 0
+          ? graphicIdx - 1
+          : graphicIdx;
+      return visibleChildren.slice(startChildIdx);
+    }
+  } else if (block.kind === "table") {
+    let seenVisible = false;
+    let sawSpacerAfterVisible = false;
+    for (const child of allDirectChildren) {
+      const isVis = child.widthPt > 4 && child.heightPt > 2;
+      if (isVis) {
+        if (sawSpacerAfterVisible) {
+          const splitIdx = visibleChildren.findIndex((v) => v.id === child.id);
+          if (splitIdx !== -1) return visibleChildren.slice(splitIdx);
+          break;
+        }
+        seenVisible = true;
+      } else if (
+        seenVisible &&
+        child.kind === "hbox" &&
+        child.widthPt > 40 &&
+        child.heightPt <= 0.5
+      ) {
+        sawSpacerAfterVisible = true;
+      }
+    }
+    // Fallback: split at largest vertical gap (>= 16pt) after title/author lines
+    let maxGap = 16;
+    let splitIdx = -1;
+    for (let idx = 1; idx < visibleChildren.length; idx++) {
+      const prev = visibleChildren[idx - 1];
+      const gap = visibleChildren[idx].yPt - (prev.yPt + prev.heightPt);
+      if (gap >= maxGap) {
+        maxGap = gap;
+        splitIdx = idx;
+      }
+    }
+    if (splitIdx !== -1) {
+      return visibleChildren.slice(splitIdx);
+    }
+  }
+
+  return [];
 }
 
 function isOuterLineBox(
@@ -912,6 +1222,28 @@ export function buildSemanticElementMap(
         claimSubtrees(picked);
         boxesByBlockId.set(block.id, picked);
         sourceByBlockId.set(block.id, "synctex-lines");
+        continue;
+      }
+
+      // TeX macro-argument line collapse fallback (e.g. \twocolumn[{ \maketitle \begin{center} ... \end{center} }]):
+      // every node inside the wrapper is stamped on macroWrapperEndLine, so isolate ONLY this figure/table's children.
+      if (block.meta.macroWrapperEndLine) {
+        const wrapperNodes = getNodesInRange(
+          block.file,
+          block.meta.macroWrapperEndLine,
+          block.meta.macroWrapperEndLine,
+        );
+        const extracted = extractMacroWrapperNodes(
+          index,
+          wrapperNodes,
+          block,
+          claimedNodeIds,
+        );
+        if (extracted.length > 0) {
+          claimSubtrees(extracted);
+          boxesByBlockId.set(block.id, extracted);
+          sourceByBlockId.set(block.id, "synctex-box");
+        }
       }
       continue;
     }
@@ -1346,13 +1678,21 @@ export function forwardLookup(
       const nodes = index.nodesByTagLine.get(`${tag}:${candidateLine}`);
       if (!nodes || nodes.length === 0) continue;
 
-      const boxNodes = nodes.filter(
-        (n) =>
-          !n.isPageFrame &&
-          (n.kind === "hbox" || n.kind === "void-hbox" || n.kind === "vbox") &&
-          n.widthPt > 4 &&
-          n.heightPt > 2,
+      const outerLineNodes = nodes.filter(
+        (n) => isOuterLineBox(index, n) && n.widthPt > 4 && n.heightPt > 2,
       );
+      const boxNodes =
+        outerLineNodes.length > 0
+          ? outerLineNodes
+          : nodes.filter(
+              (n) =>
+                !n.isPageFrame &&
+                (n.kind === "hbox" ||
+                  n.kind === "void-hbox" ||
+                  n.kind === "vbox") &&
+                n.widthPt > 4 &&
+                n.heightPt > 2,
+            );
       const chosenPool =
         boxNodes.length > 0
           ? boxNodes

@@ -345,10 +345,6 @@ export const paperpi = definePaperPiSurface({
             elementCount: bundle?.semanticMap.elements.length ?? 0,
           };
           await ctx.emitEvent("synctex:ready", eventPayload);
-          ctx.pushClientEvent("synctex:ready", {
-            synctexPath: payload.synctexPath,
-            elementCount: eventPayload.elementCount,
-          });
         } catch (err) {
           ctx.log(
             "warn",

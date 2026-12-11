@@ -8,6 +8,7 @@
     {
       "slug": "01-write-studio",
       "title": "PaperPi Write Studio",
+      "deviceType": "DESKTOP",
       "screenId": "68b681e2ea704b3799ab4a5e4d58815c",
       "screenUrl": "https://stitch.google.com/projects/16975055892001505298?node-id=68b681e2ea704b3799ab4a5e4d58815c",
       "htmlPath": "/Users/lee/.t3/projects/paperpi/design/stitch/01-write-studio.html",
@@ -16,6 +17,7 @@
     {
       "slug": "02-read-studio",
       "title": "PaperPi Read Studio",
+      "deviceType": "DESKTOP",
       "screenId": "56be1740d32f4e0abf97a41f0fa2317b",
       "screenUrl": "https://stitch.google.com/projects/16975055892001505298?node-id=56be1740d32f4e0abf97a41f0fa2317b",
       "htmlPath": "/Users/lee/.t3/projects/paperpi/design/stitch/02-read-studio.html",
@@ -24,10 +26,38 @@
     {
       "slug": "03-extensions-hub",
       "title": "PaperPi Extensions and Compiler",
+      "deviceType": "DESKTOP",
       "screenId": "5be0dbd2891e4333a5995b91742287c5",
       "screenUrl": "https://stitch.google.com/projects/16975055892001505298?node-id=5be0dbd2891e4333a5995b91742287c5",
       "htmlPath": "/Users/lee/.t3/projects/paperpi/design/stitch/03-extensions-hub.html",
       "pngPath": "/Users/lee/.t3/projects/paperpi/design/stitch/03-extensions-hub.png"
+    },
+    {
+      "slug": "04-write-studio-mobile",
+      "title": "PaperPi Write Studio (Mobile)",
+      "deviceType": "MOBILE",
+      "screenId": "4692cfe7f7c6448191fa65a408d04096",
+      "screenUrl": "https://stitch.google.com/projects/16975055892001505298?node-id=4692cfe7f7c6448191fa65a408d04096",
+      "htmlPath": "/Users/lee/.t3/projects/paperpi/design/stitch/04-write-studio-mobile.html",
+      "imagePath": "/Users/lee/.t3/projects/paperpi/design/stitch/04-write-studio-mobile.jpg"
+    },
+    {
+      "slug": "05-read-studio-mobile",
+      "title": "PaperPi Read Studio (Mobile)",
+      "deviceType": "MOBILE",
+      "screenId": "0905748944294340b4c9e20f6f464f13",
+      "screenUrl": "https://stitch.google.com/projects/16975055892001505298?node-id=0905748944294340b4c9e20f6f464f13",
+      "htmlPath": "/Users/lee/.t3/projects/paperpi/design/stitch/05-read-studio-mobile.html",
+      "imagePath": "/Users/lee/.t3/projects/paperpi/design/stitch/05-read-studio-mobile.jpg"
+    },
+    {
+      "slug": "06-extensions-hub-mobile",
+      "title": "PaperPi Extensions & Compiler (Mobile)",
+      "deviceType": "MOBILE",
+      "screenId": "6cbb5ea9b9f74bda881d5800b86fdd45",
+      "screenUrl": "https://stitch.google.com/projects/16975055892001505298?node-id=6cbb5ea9b9f74bda881d5800b86fdd45",
+      "htmlPath": "/Users/lee/.t3/projects/paperpi/design/stitch/06-extensions-hub-mobile.html",
+      "imagePath": "/Users/lee/.t3/projects/paperpi/design/stitch/06-extensions-hub-mobile.jpg"
     }
   ]
 }

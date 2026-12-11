@@ -263,16 +263,18 @@ export const paperpi = definePaperPiSurface({
 | :--- | :--- | :--- | :--- | :--- |
 | `literature-hub` | 阅读与文献上游（Dogfood） | `reader.selection-actions`<br>`reader.annotation-actions`<br>`reader.side-panels` | `reader:annotation:before-create`<br>`reader:annotation:created` / `deleted` | `reader.library` |
 | `quick-notes` | 数据独立笔记连接件<br>（`enhances: literature-hub`） | `notes.card-actions`<br>`notes.toolbar-actions` | `notes:before-save`<br>`notes:created` / `updated` / `deleted` | `notes.store` |
-| `tectonic-compiler` | 编译与构建枢纽 | `compiler.diagnostic-actions`<br>`compiler.post-build-actions` | `compile:before` / `compile:after`<br>`compile:started` / `compile:done` | `compiler.service` |
+| `tectonic-compiler` | 编译与构建枢纽 | — | `compile:before` / `compile:after`<br>`compile:started` / `compile:done` | `compiler.service` |
 | `vector-studio` | 矢量插图工作台（Dogfood）<br>（`enhances: tectonic-compiler`） | `figures.templates`<br>`figures.toolbar-actions`<br>`figures.element-actions` | `figures:before-save` / `figures:before-export`<br>`figures:saved` / `exported` / `deleted` | `figures.store` |
-| `citation-guard` | 改写守卫与体检中心<br>（`enhances: tectonic-compiler`） | `audit.checks` | `audit:run` / `audit:completed`<br>消费 `rewrite:after` / `compile:after` | `citation.guard` |
-| `synctex-bridge` | 源码↔PDF 语义定位桥<br>（`enhances: tectonic-compiler`） | — | `synctex:semantic-map`<br>`synctex:ready` | `synctex.bridge` |
+| `citation-guard` | 改写守卫与体检中心<br>（`enhances: tectonic-compiler`） | — | `audit:run` / `audit:completed`<br>消费 `rewrite:after` / `compile:after` | `citation.guard` |
+| `synctex-bridge` | 源码↔PDF 语义定位桥<br>（`enhances: tectonic-compiler`） | `preview.element-actions` | `synctex:semantic-map`<br>`synctex:ready` | `synctex.bridge` |
 | `theme-studio` | 主题引擎与调色盘（Dogfood） | `theme.presets` | `theme:before-apply`<br>`theme:changed` | `theme.controller` |
 | `locale-zh-cn` | 简体中文语言包与排版工具<br>（`enhances: citation-guard, tectonic-compiler`） | — | `locale:changed`<br>消费 `chat:before` / `audit:run` / `rewrite:after` | `locale.controller` |
 | `remote-access` | 远程访问网关 | — | `remote-access:status`（SSE） | — |
 | `magpie-providers` | **刻意保持极简叶子**：Level 0 Pi 供应商适配器 | — | — | — |
 
 > 注：`magpie-providers` 本质上是接在 Pi 原生 `registerProvider` 扩展点上的终端适配器，**该留插口的枢纽插件积极留口，该保持纯叶子的适配器刻意从简**，避免为了“链式”而引入无谓抽象。
+>
+> 移动端响应式布局由 Web 核心直接承担（移动端与桌面端共享完全一致的业务逻辑，仅 UI 随视口自适应）；核心同时对外开放 `mobile.nav` 插槽（`MobileNavItemContribution`），下游插件可通过 `api.contribute("mobile.nav", ...)` 向移动端底栏或「更多」菜单挂接快捷入口。
 
 ---
 

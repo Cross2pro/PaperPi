@@ -1,0 +1,250 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport">
+<title>PaperPi · FlashAttention-2</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&amp;family=Public+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#2B4C7E",
+            "background-light": "#f6f7f8",
+            "background-dark": "#14181e",
+          },
+          fontFamily: {
+            "display": ["Public Sans"],
+            "serif-paper": ["Newsreader", "Georgia", "serif"],
+            "mono-code": ["JetBrains Mono", "monospace"]
+          },
+          borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px"},
+        },
+      },
+    }
+  </script>
+<style>
+    body {
+      font-family: 'Inter', 'Public Sans', sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 20px;
+    }
+    .paper-serif {
+      font-family: 'Newsreader', Georgia, serif;
+    }
+    .latex-mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background-light text-slate-900 min-h-screen flex flex-col">
+<!-- TopAppBar -->
+<header class="sticky top-0 z-40 w-full h-10 bg-background-light/95 backdrop-blur-sm flex justify-between items-center px-3 shadow-sm">
+<div class="flex items-center gap-2 min-w-0">
+<button class="flex items-center gap-1 px-2 py-1 rounded text-xs font-medium text-slate-600 hover:bg-slate-200/60 active:opacity-75 transition-all" id="library-btn" type="button">
+<span class="material-symbols-outlined !text-[16px]">menu_open</span>
+<span>Library</span>
+</button>
+<span class="text-slate-300 text-xs">|</span>
+<div class="flex items-center gap-1.5 truncate">
+<span class="font-display text-sm font-bold tracking-tight text-slate-900">PaperPi</span>
+<span class="text-slate-400 text-xs">·</span>
+<span class="text-xs font-medium text-slate-600 truncate">FlashAttention-2</span>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<div class="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-medium">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+<span>Pi · Active</span>
+</div>
+</div>
+</header>
+<!-- Segmented Control Bar -->
+<div class="sticky top-10 z-30 bg-background-light px-4 py-2">
+<div class="grid grid-cols-2 p-0.5 bg-slate-200/70 rounded-lg max-w-sm mx-auto">
+<button class="py-1.5 text-xs rounded-md transition-all bg-white text-slate-900 shadow-sm font-semibold" id="tab-paper" type="button">
+        Paper
+      </button>
+<button class="py-1.5 text-xs rounded-md hover:text-slate-900 transition-all text-slate-600 font-medium" id="tab-chat" type="button">
+        Pi Chat
+      </button>
+</div>
+</div>
+<!-- Main Content Area: Paper Reader -->
+<main class="flex-1 px-3 pb-36 pt-1 max-w-xl mx-auto w-full" id="paper-view">
+<article class="bg-white rounded-lg shadow-sm px-5 py-6 paper-serif text-slate-900 leading-relaxed">
+<!-- Running Header -->
+<div class="flex justify-between items-center text-[11px] font-sans text-slate-400 pb-4 mb-4 border-b border-slate-100">
+<span>Dao, T. (2023) · FlashAttention-2</span>
+<span>Section 3</span>
+</div>
+<!-- Section Heading -->
+<h1 class="text-lg font-semibold tracking-tight text-slate-900 mb-3 font-sans">
+        3.1 Forward Pass
+      </h1>
+<p class="text-[15px] text-slate-800 mb-4 leading-[1.65]">
+        We tweak the algorithm from FlashAttention to reduce the number of non-matmul FLOPs. This is because modern GPUs have specialized compute units (e.g., Tensor Cores on Nvidia GPUs) that make matmul much faster. As an example, the A100 GPU has a max theoretical throughput of 312 TFLOPs/s of FP16/BF16 matmul, but only 19.5 TFLOPs/s of non-matmul FP32.
+      </p>
+<!-- Warm Yellow Highlighted Passage -->
+<p class="text-[15px] text-slate-900 mb-5 leading-[1.65]">
+<mark class="bg-amber-100/90 text-slate-900 px-1 py-0.5 rounded-sm decoration-amber-300">Instead of dividing by the running sum of exponentials at every inner loop step, we can maintain an unscaled output accumulator and rescale only once at the very end of the block loop.</mark>
+        This simple algebraic rearrangement eliminates redundant element-wise divisions and reduces register pressure across warps.
+      </p>
+<!-- Dashed Blue Selected Equation Box for Eq. (4) -->
+<div class="relative my-6">
+<div class="border border-dashed border-primary bg-primary/5 rounded-lg px-3.5 py-4">
+<div class="flex items-center justify-between gap-2">
+<div class="latex-mono text-[13px] text-slate-900 overflow-x-auto whitespace-nowrap py-1">
+              O<sub>i</sub><sup>(j)</sup> = diag(ℓ<sub>i</sub><sup>(j-1)</sup>)<sup>-1</sup> e<sup>m<sub>i</sub><sup>(j-1)</sup> - m<sub>i</sub><sup>(j)</sup></sup> O<sub>i</sub><sup>(j-1)</sup> + e<sup>S<sub>i</sub><sup>(j)</sup> - m<sub>i</sub><sup>(j)</sup></sup> V<sub>j</sub>
+</div>
+<span class="text-xs font-sans font-medium text-primary shrink-0">(4)</span>
+</div>
+</div>
+<!-- Compact Floating Action Bar -->
+<div class="mt-2.5 flex items-center justify-center">
+<div class="inline-flex items-center gap-1 bg-slate-900 text-white rounded-full px-2 py-1 shadow-md"><button class="flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-sans font-medium whitespace-nowrap hover:bg-white/10 active:scale-95 transition-all" onclick="triggerAction('Ask Pi')" type="button"><span class="material-symbols-outlined !text-[14px]">auto_awesome</span><span>Ask Pi</span></button><span class="w-px h-3 bg-slate-700 shrink-0"></span><button class="px-2.5 py-1 rounded-full text-[11px] font-sans font-medium whitespace-nowrap hover:bg-white/10 active:scale-95 transition-all" onclick="triggerAction('Explain Math')" type="button">Explain Math</button><span class="w-px h-3 bg-slate-700 shrink-0"></span><button class="px-2.5 py-1 rounded-full text-[11px] font-sans font-medium whitespace-nowrap hover:bg-white/10 active:scale-95 transition-all" onclick="triggerAction('Extract LaTeX')" type="button">Extract LaTeX</button><span class="w-px h-3 bg-slate-700 shrink-0"></span><button class="px-2.5 py-1 rounded-full text-[11px] font-sans font-medium whitespace-nowrap hover:bg-white/10 active:scale-95 transition-all" onclick="triggerAction('Cite')" type="button">Cite</button></div>
+</div>
+</div>
+<p class="text-[15px] text-slate-800 leading-[1.65]">
+        In practice, we keep the online softmax statistics <span class="latex-mono text-[13px] bg-slate-100 px-1 rounded">m<sub>i</sub></span> and <span class="latex-mono text-[13px] bg-slate-100 px-1 rounded">ℓ<sub>i</sub></span> in SRAM, ensuring that intermediate attention matrices never materialize in HBM. At the end of the loop, dividing by <span class="latex-mono text-[13px] bg-slate-100 px-1 rounded">ℓ<sub>i</sub><sup>(T<sub>c</sub>)</sup></span> yields the exact attention output.
+      </p>
+</article>
+</main>
+<!-- Pi Chat View (Hidden by default) -->
+<section class="flex-1 px-3 pb-36 pt-1 max-w-xl mx-auto w-full hidden" id="chat-view">
+<div class="bg-white rounded-lg shadow-sm p-4 space-y-4">
+<div class="flex items-center justify-between border-b border-slate-100 pb-3">
+<div class="flex items-center gap-2">
+<span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+<span class="text-xs font-semibold text-slate-900">Pi Research Assistant</span>
+</div>
+<span class="text-[11px] text-slate-400">Context: Eq. (4) · Page 4</span>
+</div>
+<div class="space-y-3 text-xs">
+<div class="bg-slate-50 rounded-lg p-3 text-slate-700">
+<p class="font-medium text-slate-900 mb-1">Selected Equation (4)</p>
+<p class="text-slate-600 leading-relaxed">
+            Equation (4) defers the division by the softmax normalizer <span class="latex-mono">ℓ<sub>i</sub></span> until the final block, reducing non-matmul FLOPs on Tensor Core architectures.
+          </p>
+</div>
+</div>
+<div class="pt-2">
+<div class="flex items-center gap-2 border border-slate-200 rounded-lg px-3 py-2 bg-background-light">
+<input class="w-full bg-transparent text-xs text-slate-900 placeholder-slate-400 focus:outline-none" placeholder="Ask Pi about Eq. (4) or Section 3.1..." type="text">
+<button class="text-primary font-semibold text-xs px-2 py-1 rounded hover:bg-primary/10" type="button">Send</button>
+</div>
+</div>
+</div>
+</section>
+<!-- Subtle Bottom Floating Pill above BottomNavBar -->
+<div class="fixed bottom-16 left-0 right-0 z-40 flex justify-center pointer-events-none">
+<div class="pointer-events-auto inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/95 backdrop-blur-sm shadow-sm border border-slate-200/80 text-[11px] font-medium text-slate-600">
+<span>Page 4 / 17</span>
+<span class="text-slate-300">·</span>
+<span>115%</span>
+<span class="text-slate-300">·</span>
+<button class="text-primary font-semibold hover:underline" type="button">Region Select</button>
+</div>
+</div>
+<!-- Toast Feedback -->
+<div class="fixed top-14 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-medium px-3.5 py-1.5 rounded-full shadow-md hidden" id="toast">Ask Pi · Eq. (4)</div>
+<!-- Library Drawer (Hidden by default) -->
+<div class="fixed inset-0 z-50 hidden" id="library-drawer">
+<div class="absolute inset-0 bg-slate-900/20 backdrop-blur-[1px]" id="drawer-backdrop"></div>
+<aside class="relative w-72 max-w-[80vw] h-full bg-background-light shadow-xl p-4 flex flex-col">
+<div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-200">
+<span class="text-sm font-bold text-slate-900">Library</span>
+<button class="p-1 rounded hover:bg-slate-200/60 text-slate-500" id="close-drawer" type="button">
+<span class="material-symbols-outlined !text-[18px]">close</span>
+</button>
+</div>
+<div class="space-y-1.5 text-xs">
+<div class="p-2.5 rounded-lg bg-white shadow-sm border border-primary/20">
+<div class="font-semibold text-primary">FlashAttention-2</div>
+<div class="text-[11px] text-slate-500 mt-0.5">Dao, T. (2023) · Page 4 / 17</div>
+</div>
+<div class="p-2.5 rounded-lg hover:bg-white/70 text-slate-700 cursor-pointer">
+<div class="font-medium">Attention Is All You Need</div>
+<div class="text-[11px] text-slate-400 mt-0.5">Vaswani et al. (2017)</div>
+</div>
+<div class="p-2.5 rounded-lg hover:bg-white/70 text-slate-700 cursor-pointer">
+<div class="font-medium">LoRA: Low-Rank Adaptation</div>
+<div class="text-[11px] text-slate-400 mt-0.5">Hu et al. (2021)</div>
+</div>
+</div>
+</aside>
+</div>
+<!-- BottomNavBar -->
+<div class="hidden fixed bottom-16 right-3 z-50 w-52 bg-white border border-slate-200 rounded-xl shadow-lg p-1.5 space-y-0.5" id="more-menu"><button class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-100 transition-colors" type="button"><span class="material-symbols-outlined !text-[18px] text-slate-500">model_training</span><span>Models</span></button><button class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-100 transition-colors" type="button"><span class="material-symbols-outlined !text-[18px] text-slate-500">source</span><span>Workspace &amp; Git</span></button><button class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-100 transition-colors" type="button"><span class="material-symbols-outlined !text-[18px] text-slate-500">library_books</span><span>Library</span></button><button class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-100 transition-colors" type="button"><span class="material-symbols-outlined !text-[18px] text-slate-500">settings</span><span>Settings</span></button></div><nav class="fixed bottom-0 left-0 w-full z-50 flex justify-around items-center px-2 py-1.5 bg-background-light/95 backdrop-blur-sm shadow-[0_-1px_3px_rgba(0,0,0,0.05)]">
+<button class="flex flex-col items-center justify-center text-slate-500 px-3 py-1.5 rounded-lg hover:bg-slate-200/60 active:scale-95 transition-all duration-150" type="button">
+<span class="material-symbols-outlined">edit_note</span>
+<span class="text-xs font-medium mt-0.5">Write</span>
+</button>
+<button class="flex flex-col items-center justify-center bg-primary/10 text-primary rounded-lg px-3 py-1.5 active:scale-95 transition-all duration-150" type="button">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">menu_book</span>
+<span class="text-xs font-medium mt-0.5">Read</span>
+</button>
+<button class="flex flex-col items-center justify-center text-slate-500 px-3 py-1.5 rounded-lg hover:bg-slate-200/60 active:scale-95 transition-all duration-150" type="button">
+<span class="material-symbols-outlined">extension</span>
+<span class="text-xs font-medium mt-0.5">Extensions</span>
+</button>
+<button class="flex flex-col items-center justify-center text-slate-500 px-3 py-1.5 rounded-lg hover:bg-slate-200/60 active:scale-95 transition-all duration-150" onclick="document.getElementById('more-menu').classList.toggle('hidden')" type="button"><span class="material-symbols-outlined">more_horiz</span><span class="text-xs font-medium mt-0.5">More</span></button></nav>
+<script>
+    const tabPaper = document.getElementById('tab-paper');
+    const tabChat = document.getElementById('tab-chat');
+    const paperView = document.getElementById('paper-view');
+    const chatView = document.getElementById('chat-view');
+    const libraryBtn = document.getElementById('library-btn');
+    const libraryDrawer = document.getElementById('library-drawer');
+    const closeDrawer = document.getElementById('close-drawer');
+    const drawerBackdrop = document.getElementById('drawer-backdrop');
+    const toast = document.getElementById('toast');
+
+    function setTab(mode) {
+      if (mode === 'paper') {
+        paperView.classList.remove('hidden');
+        chatView.classList.add('hidden');
+        tabPaper.classList.add('bg-white', 'text-slate-900', 'shadow-sm', 'font-semibold');
+        tabPaper.classList.remove('text-slate-600', 'font-medium');
+        tabChat.classList.remove('bg-white', 'text-slate-900', 'shadow-sm', 'font-semibold');
+        tabChat.classList.add('text-slate-600', 'font-medium');
+      } else {
+        paperView.classList.add('hidden');
+        chatView.classList.remove('hidden');
+        tabChat.classList.add('bg-white', 'text-slate-900', 'shadow-sm', 'font-semibold');
+        tabChat.classList.remove('text-slate-600', 'font-medium');
+        tabPaper.classList.remove('bg-white', 'text-slate-900', 'shadow-sm', 'font-semibold');
+        tabPaper.classList.add('text-slate-600', 'font-medium');
+      }
+    }
+
+    tabPaper.addEventListener('click', () => setTab('paper'));
+    tabChat.addEventListener('click', () => setTab('chat'));
+
+    libraryBtn.addEventListener('click', () => libraryDrawer.classList.remove('hidden'));
+    closeDrawer.addEventListener('click', () => libraryDrawer.classList.add('hidden'));
+    drawerBackdrop.addEventListener('click', () => libraryDrawer.classList.add('hidden'));
+
+    function triggerAction(label) {
+      if (label === 'Ask Pi' || label === 'Explain Math') {
+        setTab('chat');
+      }
+      toast.textContent = label + ' · Eq. (4)';
+      toast.classList.remove('hidden');
+      setTimeout(() => toast.classList.add('hidden'), 1800);
+    }
+  </script>
+
+
+</body></html>

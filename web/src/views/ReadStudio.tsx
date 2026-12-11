@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bookmark, FileText, Loader2, MessageSquare, Plus, Upload } from "lucide-react";
+import { Bookmark, FileText, Loader2, MessageSquare, Plus, Upload, X } from "lucide-react";
 import { api } from "../api/client";
 import { useI18n } from "../i18n/I18nContext";
+import { useLayout } from "../layout/LayoutContext";
 import { useTheme } from "../theme/ThemeContext";
 import type {
   AnnotationColor,
@@ -228,6 +229,8 @@ interface ReadStudioProps {
   annotationActions?: Array<ReaderAnnotationActionContribution & { pluginId: string }>;
   sidePanels?: Array<ReaderSidePanelContribution & { pluginId: string }>;
   initialPaperId?: string | null;
+  mobileLibraryOpenTrigger?: number;
+  onActivePaperTitleChange?: (title: string | null) => void;
   onOpenModelsSettings: () => void;
   onOpenLoginModal?: (opts?: PiLoginRequest) => void;
   onRefreshWorkspace: () => Promise<void>;
@@ -251,6 +254,8 @@ export function ReadStudio({
   annotationActions = [],
   sidePanels = [],
   initialPaperId,
+  mobileLibraryOpenTrigger = 0,
+  onActivePaperTitleChange,
   onOpenModelsSettings,
   onOpenLoginModal,
   onRefreshWorkspace,
@@ -258,6 +263,10 @@ export function ReadStudio({
   onNavigateMode,
 }: ReadStudioProps) {
   const { t, tx } = useI18n();
+  const { isMobile } = useLayout();
+  const [mobileTab, setMobileTab] = useState<"paper" | "chat">("paper");
+  const [mobileLibraryOpen, setMobileLibraryOpen] = useState(false);
+  const lastLibraryTriggerRef = useRef<number>(mobileLibraryOpenTrigger);
   const [papers, setPapers] = useState<LibraryPaper[]>([]);
   const [activePaperId, setActivePaperId] = useState<string | null>(null);
   const [annotations, setAnnotations] = useState<PaperAnnotation[]>([]);
@@ -576,6 +585,7 @@ export function ReadStudio({
   }) => {
     if (opts.kind === "panel" && opts.panelId) {
       setRightTab(opts.panelId);
+      if (isMobile) setMobileTab("chat");
       setPendingSelectionForPanel({
         panelId: opts.panelId,
         nonce: Date.now(),
@@ -591,6 +601,7 @@ export function ReadStudio({
         }>(opts.route, "POST", opts.payload);
         if (res?.openPanelId && sidePanels.some((p) => p.id === res.openPanelId)) {
           setRightTab(res.openPanelId);
+          if (isMobile) setMobileTab("chat");
         }
         showToast(true, t("read.actionSaved"));
       } catch (err) {
@@ -644,13 +655,33 @@ export function ReadStudio({
   const manuscriptPapers = papers.filter((p) => p.source === "manuscript");
   const libraryPapers = papers.filter((p) => p.source !== "manuscript");
 
+  useEffect(() => {
+    onActivePaperTitleChange?.(activePaper?.title ?? null);
+    return () => {
+      onActivePaperTitleChange?.(null);
+    };
+  }, [activePaper?.title, onActivePaperTitleChange]);
+
+  useEffect(() => {
+    if (
+      mobileLibraryOpenTrigger > 0 &&
+      mobileLibraryOpenTrigger !== lastLibraryTriggerRef.current
+    ) {
+      lastLibraryTriggerRef.current = mobileLibraryOpenTrigger;
+      setMobileLibraryOpen(true);
+    }
+  }, [mobileLibraryOpenTrigger]);
+
   const renderPaperButton = (paper: LibraryPaper) => {
     const isActive = paper.id === activePaperId;
     return (
       <button
         key={paper.id}
         type="button"
-        onClick={() => setActivePaperId(paper.id)}
+        onClick={() => {
+          setActivePaperId(paper.id);
+          if (isMobile) setMobileLibraryOpen(false);
+        }}
         className={`w-full text-left px-2.5 py-2 rounded-md transition-colors cursor-pointer ${
           isActive
             ? "bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
@@ -673,6 +704,514 @@ export function ReadStudio({
       </button>
     );
   };
+
+  const readerPdfUrl =
+    activePaper && activePaper.hasPdf !== false
+      ? `/api/p/literature-hub/papers/${encodeURIComponent(activePaper.id)}/pdf`
+      : null;
+
+  const paperContextForPanel: ReaderPaperContext | null = activePaper
+    ? {
+        id: activePaper.id,
+        title: activePaper.title,
+        authors: activePaper.authors,
+        year: activePaper.year,
+        bibtexKey: activePaper.bibtexKey,
+        filename: activePaper.filename,
+      }
+    : null;
+
+  const handleCreateAnnotation = useCallback(
+    async (ann: Omit<PaperAnnotation, "id" | "paperId" | "createdAt">) => {
+      if (!activePaper) return;
+      const res = await api.createAnnotation(activePaper.id, ann);
+      setAnnotations((prev) =>
+        prev.some((a) => a.id === res.annotation.id)
+          ? prev
+          : [...prev, res.annotation],
+      );
+      setActiveAnnotationId(res.annotation.id);
+      void loadPapers(activePaper.id);
+    },
+    [activePaper],
+  );
+
+  const handleAnnotationAction = useCallback(
+    ({
+      action,
+      annotation,
+    }: {
+      action: { kind: "route" | "panel"; route?: string; panelId?: string };
+      annotation: PaperAnnotation;
+    }) => {
+      void dispatchRouteOrPanelAction({
+        kind: action.kind,
+        route: action.route,
+        panelId: action.panelId,
+        payload: {
+          paperId: activePaper?.id ?? null,
+          paperTitle: activePaper?.title ?? "",
+          bibtexKey: activePaper?.bibtexKey ?? "",
+          annotation,
+        },
+      });
+    },
+    [activePaper, dispatchRouteOrPanelAction],
+  );
+
+  const handleRegionAction = useCallback(
+    ({
+      action,
+      page,
+      rect,
+      imageBase64,
+      label,
+      inputText,
+    }: {
+      action: ReaderActionContribution;
+      page: number;
+      rect: { x: number; y: number; width: number; height: number };
+      imageBase64: string;
+      label: string;
+      inputText?: string;
+    }) => {
+      if (action.kind === "ask-pi") {
+        handleAskPiWithContext({
+          prompt: action.promptTemplate || "",
+          regionImageBase64: imageBase64,
+          regionLabel: label,
+        });
+        if (isMobile) setMobileTab("chat");
+        return;
+      }
+      void dispatchRouteOrPanelAction({
+        kind: action.kind,
+        route: action.route,
+        panelId: action.panelId,
+        payload: {
+          paperId: activePaper?.id ?? null,
+          paperTitle: activePaper?.title ?? "",
+          bibtexKey: activePaper?.bibtexKey ?? "",
+          page,
+          rect,
+          imageBase64,
+          label,
+          content: inputText ?? "",
+        },
+      });
+    },
+    [activePaper, dispatchRouteOrPanelAction, handleAskPiWithContext, isMobile],
+  );
+
+  const handleAskPiWithContextUnified = useCallback(
+    (opts: { prompt: string; regionImageBase64?: string; regionLabel: string }) => {
+      handleAskPiWithContext(opts);
+      if (isMobile) setMobileTab("chat");
+    },
+    [handleAskPiWithContext, isMobile],
+  );
+
+  const handleSelectAnnotation = useCallback(
+    (ann: PaperAnnotation, openPopover = true) => {
+      setActiveAnnotationId(ann.id);
+      if (isMobile) {
+        setMobileLibraryOpen(false);
+        setMobileTab("paper");
+      }
+      setScrollToAnnotation({
+        annotationId: ann.id,
+        page: ann.page,
+        yPt: ann.rects[0]?.y,
+        nonce: Date.now(),
+        openPopover,
+      });
+    },
+    [isMobile],
+  );
+
+  const handleJumpPage = useCallback(
+    (page: number, targetPaperId?: string) => {
+      if (targetPaperId && targetPaperId !== activePaperId) {
+        const matched = papers.find((p) => p.id === targetPaperId);
+        if (matched) setActivePaperId(matched.id);
+      }
+      if (isMobile) setMobileTab("paper");
+      setScrollToPage({ page, nonce: Date.now() });
+    },
+    [activePaperId, isMobile, papers],
+  );
+
+  const handleInsertIntoFileFromPi = useCallback(
+    async (targetFile: string, snippet: string) => {
+      const existing = await api.getFile(targetFile).catch(() => ({ content: "" }));
+      const next = existing.content.trimEnd()
+        ? `${existing.content.trimEnd()}\n\n${snippet}\n`
+        : `${snippet}\n`;
+      await api.saveFile(targetFile, next);
+      await onRefreshWorkspace();
+    },
+    [onRefreshWorkspace],
+  );
+
+  const handleAskPiFromComments = useCallback(
+    (ann: PaperAnnotation) => {
+      handleAskPiForAnnotation(ann);
+      setRightTab("pi");
+    },
+    [handleAskPiForAnnotation],
+  );
+
+  const piActiveContextLabel = activePaper
+    ? `@${(activePaper.filename ?? activePaper.bibtexKey ?? activePaper.id).slice(0, 18)}`
+    : undefined;
+
+  if (isMobile) {
+    return (
+      <div className="flex-1 flex flex-col min-h-0 w-full overflow-hidden bg-[#F9F8F6] relative">
+        {/* Stitch 05 Mobile Segmented Control: Paper | Pi Chat */}
+        <div className="px-3 py-2 bg-[#F9F8F6] shrink-0">
+          <div className="grid grid-cols-2 p-0.5 rounded-lg bg-[#F3F1EC] border border-[#E7E5E0] max-w-sm mx-auto">
+            <button
+              type="button"
+              onClick={() => setMobileTab("paper")}
+              className={`py-1.5 text-[12px] rounded-md transition-all cursor-pointer ${
+                mobileTab === "paper"
+                  ? "bg-white text-[#1A1A1A] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
+                  : "text-[#6B6862] font-medium hover:text-[#1A1A1A]"
+              }`}
+            >
+              {t("mobile.tab.paper")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileTab("chat")}
+              className={`py-1.5 text-[12px] rounded-md transition-all cursor-pointer ${
+                mobileTab === "chat"
+                  ? "bg-white text-[#1A1A1A] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
+                  : "text-[#6B6862] font-medium hover:text-[#1A1A1A]"
+              }`}
+            >
+              {t("mobile.tab.piChat")}
+            </button>
+          </div>
+        </div>
+
+        {/* Toast Feedback matching Stitch 05 */}
+        {actionToast && (
+          <div
+            className={`absolute top-12 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1 rounded-full border text-[11.5px] font-medium shadow-sm ${
+              actionToast.ok
+                ? "bg-[#ECFDF3] border-[#BBF7D0] text-[#166534]"
+                : "bg-[#FDECEC] border-[#F5C2C0] text-[#B42318]"
+            }`}
+          >
+            {actionToast.text}
+          </div>
+        )}
+
+        {/* Mobile Sub-view 1: Paper PDF Reader */}
+        <div
+          className={
+            mobileTab === "paper"
+              ? "relative flex-1 min-h-0 flex flex-col overflow-hidden"
+              : "hidden"
+          }
+        >
+          <PdfViewer
+            mode="reader"
+            pdfUrl={readerPdfUrl}
+            emptyLabel={t("read.pdfEmpty")}
+            annotations={annotations}
+            activeAnnotationId={activeAnnotationId}
+            hoveredAnnotationId={hoveredAnnotationId}
+            scrollToPage={scrollToPage}
+            scrollToAnnotation={scrollToAnnotation}
+            readerActions={readerActions}
+            annotationActions={annotationActions}
+            onCurrentPageChange={setCurrentReaderPage}
+            onSelectAnnotation={setActiveAnnotationId}
+            onHoverAnnotation={setHoveredAnnotationId}
+            onCreateAnnotation={handleCreateAnnotation}
+            onUpdateAnnotation={handleUpdateAnnotation}
+            onAddAnnotationReply={handleAddAnnotationReply}
+            onDeleteAnnotationReply={handleDeleteAnnotationReply}
+            onDeleteAnnotation={handleDeleteAnnotation}
+            onAskPiWithContext={handleAskPiWithContextUnified}
+            onAnnotationAction={handleAnnotationAction}
+            onRegionAction={handleRegionAction}
+          />
+        </div>
+
+        {/* Mobile Sub-view 2: Pi Chat + Comments + Contributed Side Panels */}
+        <div
+          className={
+            mobileTab === "chat"
+              ? "flex-1 min-h-0 flex flex-col bg-white overflow-hidden"
+              : "hidden"
+          }
+        >
+          <div className="h-9 px-3 border-b border-[#E7E5E0] bg-[#FAF9F7] flex items-center gap-1.5 shrink-0 overflow-x-auto no-scrollbar">
+            <button
+              type="button"
+              onClick={() => setRightTab("pi")}
+              className={`px-2.5 py-1 rounded-full text-[11.5px] font-medium transition-colors cursor-pointer shrink-0 ${
+                rightTab === "pi"
+                  ? "bg-[#2B4C7E] text-white"
+                  : "bg-[#F3F1EC] text-[#6B6862] hover:text-[#1A1A1A]"
+              }`}
+            >
+              {t("app.piButton")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setRightTab("comments")}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-medium transition-colors cursor-pointer shrink-0 ${
+                rightTab === "comments"
+                  ? "bg-[#2B4C7E] text-white"
+                  : "bg-[#F3F1EC] text-[#6B6862] hover:text-[#1A1A1A]"
+              }`}
+            >
+              <span>{t("read.tab.comments")}</span>
+              {annotations.length > 0 && (
+                <span className="px-1 rounded-full bg-white/80 text-[#2B4C7E] font-mono-code text-[10px]">
+                  {annotations.filter((a) => !a.resolved).length || annotations.length}
+                </span>
+              )}
+            </button>
+            {sidePanels.map((panel) => {
+              const active = rightTab === panel.id;
+              return (
+                <button
+                  key={`mob-${panel.pluginId}:${panel.id}`}
+                  type="button"
+                  onClick={() => setRightTab(panel.id)}
+                  className={`px-2.5 py-1 rounded-full text-[11.5px] font-medium transition-colors cursor-pointer shrink-0 ${
+                    active
+                      ? "bg-[#2B4C7E] text-white"
+                      : "bg-[#F3F1EC] text-[#6B6862] hover:text-[#1A1A1A]"
+                  }`}
+                >
+                  {tx(panel.label)}
+                </button>
+              );
+            })}
+          </div>
+
+          <div
+            className={
+              rightTab === "pi" ? "flex-1 min-h-0 flex flex-col" : "hidden"
+            }
+          >
+            <PiAgentPanel
+              mode="read"
+              skills={skills}
+              commands={commands}
+              piStatus={piStatus}
+              activeContextLabel={piActiveContextLabel}
+              activeContextFiles={["references.bib", "sections/02-related.tex"]}
+              activeTexFile="sections/02-related.tex"
+              queuedAsk={queuedAsk}
+              onInsertIntoFile={handleInsertIntoFileFromPi}
+              onOpenModelsSettings={onOpenModelsSettings}
+              onOpenLoginModal={onOpenLoginModal}
+              onWorkspaceMutated={() => {
+                void onRefreshWorkspace();
+              }}
+            />
+          </div>
+
+          {rightTab === "comments" && (
+            <div className="flex-1 min-h-0 flex flex-col">
+              <ReaderCommentsPanel
+                paperTitle={activePaper?.title || ""}
+                currentPage={currentReaderPage}
+                annotations={annotations}
+                activeAnnotationId={activeAnnotationId}
+                hoveredAnnotationId={hoveredAnnotationId}
+                annotationActions={annotationActions}
+                onSelectAnnotation={(ann, openPopover) =>
+                  handleSelectAnnotation(ann, openPopover ?? true)
+                }
+                onHoverAnnotation={setHoveredAnnotationId}
+                onCreatePageComment={handleCreatePageComment}
+                onUpdateAnnotation={handleUpdateAnnotation}
+                onAddReply={handleAddAnnotationReply}
+                onDeleteReply={handleDeleteAnnotationReply}
+                onDeleteAnnotation={handleDeleteAnnotation}
+                onAskPi={handleAskPiFromComments}
+                onAnnotationAction={(action, annotation) =>
+                  handleAnnotationAction({ action, annotation })
+                }
+                onCopiedMarkdown={() => showToast(true, t("read.comments.exportedMd"))}
+              />
+            </div>
+          )}
+
+          {activePanel && (
+            <div className="flex-1 min-h-0 flex flex-col">
+              <ReaderPanelIframe
+                panel={activePanel}
+                paper={paperContextForPanel}
+                pendingSelection={pendingSelectionForPanel}
+                onJumpPage={handleJumpPage}
+                onInsertTex={onInsertIntoWriteFile}
+                onNavigateMode={onNavigateMode}
+                onRefreshWorkspace={onRefreshWorkspace}
+                onOpenModelsSettings={onOpenModelsSettings}
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Stitch 05 Slide-Over Library Drawer */}
+        {mobileLibraryOpen && (
+          <div className="fixed inset-0 z-50 flex">
+            <div
+              className="absolute inset-0 bg-[#1A1A1A]/25 backdrop-blur-[1px]"
+              onClick={() => setMobileLibraryOpen(false)}
+            />
+            <aside className="relative w-72 max-w-[84vw] h-full bg-[#F3F1EC] shadow-xl flex flex-col justify-between select-none overflow-hidden">
+              <div className="flex flex-col min-h-0 flex-1">
+                <div className="px-3.5 py-2.5 border-b border-[#E7E5E0] bg-[#F9F8F6] flex items-center justify-between">
+                  <span className="text-[13.5px] font-semibold text-[#1A1A1A]">
+                    {t("mobile.library")}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMobileLibraryOpen(false)}
+                    aria-label={t("mobile.close")}
+                    className="p-1 rounded hover:bg-[#EAE7E0] text-[#6B6862] cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Add PDF / arXiv ID */}
+                <div className="p-2.5 border-b border-[#E7E5E0] space-y-1.5">
+                  <form
+                    onSubmit={(e) => void handleArxivSubmit(e)}
+                    className="flex items-center gap-1.5 bg-white border border-[#E7E5E0] rounded px-2 py-1.5 focus-within:border-[#2B4C7E]"
+                  >
+                    {importing ? (
+                      <Loader2 className="w-3.5 h-3.5 text-[#2B4C7E] animate-spin shrink-0" />
+                    ) : (
+                      <Plus className="w-3.5 h-3.5 text-[#6B6862] shrink-0" />
+                    )}
+                    <input
+                      value={arxivInput}
+                      onChange={(e) => setArxivInput(e.target.value)}
+                      placeholder={t("read.arxivPlaceholder")}
+                      className="w-full text-[11.5px] bg-transparent border-0 outline-none text-[#1A1A1A] placeholder:text-[#9A968E]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      title={t("read.uploadTitle")}
+                      className="text-[#6B6862] hover:text-[#1A1A1A] shrink-0 cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                    </button>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="application/pdf,.pdf"
+                      onChange={(e) => void handleFileUpload(e)}
+                      className="hidden"
+                    />
+                  </form>
+                  {importError && (
+                    <div className="text-[11px] text-[#B42318] leading-snug px-0.5">
+                      {importError}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex-1 overflow-y-auto px-2.5 py-2 space-y-2">
+                  {manuscriptPapers.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-[#2B4C7E]">
+                        {t("read.manuscriptSection")}
+                      </div>
+                      {manuscriptPapers.map(renderPaperButton)}
+                    </div>
+                  )}
+                  {libraryPapers.length > 0 && (
+                    <div className="space-y-1">
+                      {manuscriptPapers.length > 0 && (
+                        <div className="px-1 pt-1 text-[10px] font-semibold uppercase tracking-wider text-[#6B6862]">
+                          {t("read.referenceSection")}
+                        </div>
+                      )}
+                      {libraryPapers.map(renderPaperButton)}
+                    </div>
+                  )}
+                  {papers.length === 0 && (
+                    <div className="px-2 py-6 text-center text-[11.5px] text-[#6B6862]">
+                      <FileText className="w-5 h-5 mx-auto mb-1.5 opacity-50" />
+                      {t("read.emptyBefore")}
+                      <span className="font-mono-code">2307.08691</span>
+                      {t("read.emptyAfter")}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {annotations.length > 0 && (
+                <div className="border-t border-[#E7E5E0] p-2.5 max-h-44 overflow-y-auto bg-[#F9F8F6]/70">
+                  <div className="flex items-center justify-between text-[11px] font-medium text-[#6B6862] mb-1.5">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Bookmark className="w-3.5 h-3.5" />
+                      {t("read.highlightsCount", { count: annotations.length })}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileLibraryOpen(false);
+                        setRightTab("comments");
+                        setMobileTab("chat");
+                      }}
+                      className="text-[10.5px] font-medium text-[#2B4C7E] cursor-pointer"
+                    >
+                      {t("read.comments.viewAll")}
+                    </button>
+                  </div>
+                  <div className="space-y-1">
+                    {sortAnnotations(annotations)
+                      .slice(0, 6)
+                      .map((ann) => {
+                        const colorMeta = getAnnotationColorStyle(ann.color);
+                        const previewText = hasUserComment(ann)
+                          ? ann.note
+                          : ann.text || ann.note || t("read.highlightFallback");
+                        return (
+                          <button
+                            key={ann.id}
+                            type="button"
+                            onClick={() => handleSelectAnnotation(ann, true)}
+                            className="w-full px-2 py-1 rounded text-[11px] text-[#1A1A1A] hover:bg-[#E8E5DE] flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: colorMeta.solid }}
+                            />
+                            <span className="truncate flex-1 text-left">
+                              {previewText}
+                            </span>
+                            <span className="font-mono-code text-[10px] text-[#6B6862] shrink-0">
+                              p.{ann.page}
+                            </span>
+                          </button>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
+            </aside>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="flex-1 flex min-h-0 w-full overflow-hidden">
@@ -797,16 +1336,7 @@ export function ReadStudio({
                 >
                   <button
                     type="button"
-                    onClick={() => {
-                      setActiveAnnotationId(ann.id);
-                      setScrollToAnnotation({
-                        annotationId: ann.id,
-                        page: ann.page,
-                        yPt: ann.rects[0]?.y,
-                        nonce: Date.now(),
-                        openPopover: true,
-                      });
-                    }}
+                    onClick={() => handleSelectAnnotation(ann, true)}
                     className="flex-1 min-w-0 text-left flex items-center justify-between gap-1.5 cursor-pointer"
                   >
                     <span
@@ -837,17 +1367,7 @@ export function ReadStudio({
                           key={`${act.pluginId}:${act.id}`}
                           type="button"
                           onClick={() =>
-                            void dispatchRouteOrPanelAction({
-                              kind: act.kind,
-                              route: act.route,
-                              panelId: act.panelId,
-                              payload: {
-                                paperId: activePaper?.id ?? null,
-                                paperTitle: activePaper?.title ?? "",
-                                bibtexKey: activePaper?.bibtexKey ?? "",
-                                annotation: ann,
-                              },
-                            })
+                            handleAnnotationAction({ action: act, annotation: ann })
                           }
                           title={tx(act.tooltip || act.label)}
                           className="px-1.5 py-0.5 rounded bg-white border border-[#D6D3CC] text-[10px] font-medium text-[#2B4C7E] hover:bg-[#EEF3F9] cursor-pointer"
@@ -886,11 +1406,7 @@ export function ReadStudio({
         )}
         <PdfViewer
           mode="reader"
-          pdfUrl={
-            activePaper
-              ? `/api/p/literature-hub/papers/${encodeURIComponent(activePaper.id)}/pdf`
-              : null
-          }
+          pdfUrl={readerPdfUrl}
           emptyLabel={t("read.pdfEmpty")}
           annotations={annotations}
           activeAnnotationId={activeAnnotationId}
@@ -902,69 +1418,14 @@ export function ReadStudio({
           onCurrentPageChange={setCurrentReaderPage}
           onSelectAnnotation={setActiveAnnotationId}
           onHoverAnnotation={setHoveredAnnotationId}
-          onCreateAnnotation={async (ann) => {
-            if (!activePaper) return;
-            const res = await api.createAnnotation(activePaper.id, ann);
-            setAnnotations((prev) =>
-              prev.some((a) => a.id === res.annotation.id)
-                ? prev
-                : [...prev, res.annotation],
-            );
-            setActiveAnnotationId(res.annotation.id);
-            void loadPapers(activePaper.id);
-          }}
+          onCreateAnnotation={handleCreateAnnotation}
           onUpdateAnnotation={handleUpdateAnnotation}
           onAddAnnotationReply={handleAddAnnotationReply}
           onDeleteAnnotationReply={handleDeleteAnnotationReply}
           onDeleteAnnotation={handleDeleteAnnotation}
-          onAskPiWithContext={handleAskPiWithContext}
-          onAnnotationAction={({ action, annotation }) => {
-            void dispatchRouteOrPanelAction({
-              kind: action.kind,
-              route: action.route,
-              panelId: action.panelId,
-              payload: {
-                paperId: activePaper?.id ?? null,
-                paperTitle: activePaper?.title ?? "",
-                bibtexKey: activePaper?.bibtexKey ?? "",
-                annotation,
-              },
-            });
-          }}
-          onRegionAction={({ action, page, rect, imageBase64, label, inputText }) => {
-            const payload = {
-              paperId: activePaper?.id ?? null,
-              paperTitle: activePaper?.title ?? "",
-              bibtexKey: activePaper?.bibtexKey ?? "",
-              page,
-              rect,
-              imageBase64,
-              label,
-              content: inputText ?? "",
-            };
-            if (action.kind === "ask-pi") {
-              setRightTab("pi");
-              const paperInfo = activePaper
-                ? `Paper: "${activePaper.title}"${activePaper.bibtexKey ? ` (BibTeX key: ${activePaper.bibtexKey})` : ""}`
-                : "";
-              const fullPrompt = action.promptTemplate
-                ? `${paperInfo ? paperInfo + "\n" : ""}${action.promptTemplate}`
-                : "";
-              setQueuedAsk({
-                nonce: Date.now(),
-                prompt: fullPrompt,
-                regionImageBase64: imageBase64,
-                regionLabel: `${label}${activePaper ? ` · ${activePaper.title.slice(0, 28)}` : ""}`,
-              });
-              return;
-            }
-            void dispatchRouteOrPanelAction({
-              kind: action.kind,
-              route: action.route,
-              panelId: action.panelId,
-              payload,
-            });
-          }}
+          onAskPiWithContext={handleAskPiWithContextUnified}
+          onAnnotationAction={handleAnnotationAction}
+          onRegionAction={handleRegionAction}
         />
       </div>
 
@@ -1033,24 +1494,11 @@ export function ReadStudio({
             skills={skills}
             commands={commands}
             piStatus={piStatus}
-            activeContextLabel={
-              activePaper
-                ? `@${(activePaper.filename ?? activePaper.bibtexKey ?? activePaper.id).slice(0, 18)}`
-                : undefined
-            }
+            activeContextLabel={piActiveContextLabel}
             activeContextFiles={["references.bib", "sections/02-related.tex"]}
             activeTexFile="sections/02-related.tex"
             queuedAsk={queuedAsk}
-            onInsertIntoFile={async (targetFile, snippet) => {
-              const existing = await api
-                .getFile(targetFile)
-                .catch(() => ({ content: "" }));
-              const next = existing.content.trimEnd()
-                ? `${existing.content.trimEnd()}\n\n${snippet}\n`
-                : `${snippet}\n`;
-              await api.saveFile(targetFile, next);
-              await onRefreshWorkspace();
-            }}
+            onInsertIntoFile={handleInsertIntoFileFromPi}
             onOpenModelsSettings={onOpenModelsSettings}
             onOpenLoginModal={onOpenLoginModal}
             onWorkspaceMutated={() => {
@@ -1068,36 +1516,19 @@ export function ReadStudio({
               activeAnnotationId={activeAnnotationId}
               hoveredAnnotationId={hoveredAnnotationId}
               annotationActions={annotationActions}
-              onSelectAnnotation={(ann, openPopover) => {
-                setActiveAnnotationId(ann.id);
-                setScrollToAnnotation({
-                  annotationId: ann.id,
-                  page: ann.page,
-                  yPt: ann.rects[0]?.y,
-                  nonce: Date.now(),
-                  openPopover,
-                });
-              }}
+              onSelectAnnotation={(ann, openPopover) =>
+                handleSelectAnnotation(ann, openPopover ?? true)
+              }
               onHoverAnnotation={setHoveredAnnotationId}
               onCreatePageComment={handleCreatePageComment}
               onUpdateAnnotation={handleUpdateAnnotation}
               onAddReply={handleAddAnnotationReply}
               onDeleteReply={handleDeleteAnnotationReply}
               onDeleteAnnotation={handleDeleteAnnotation}
-              onAskPi={handleAskPiForAnnotation}
-              onAnnotationAction={(act, ann) => {
-                void dispatchRouteOrPanelAction({
-                  kind: act.kind,
-                  route: act.route,
-                  panelId: act.panelId,
-                  payload: {
-                    paperId: activePaper?.id ?? null,
-                    paperTitle: activePaper?.title ?? "",
-                    bibtexKey: activePaper?.bibtexKey ?? "",
-                    annotation: ann,
-                  },
-                });
-              }}
+              onAskPi={handleAskPiFromComments}
+              onAnnotationAction={(action, annotation) =>
+                handleAnnotationAction({ action, annotation })
+              }
               onCopiedMarkdown={() => showToast(true, t("read.comments.exportedMd"))}
             />
           </div>
@@ -1107,26 +1538,9 @@ export function ReadStudio({
           <div className="flex-1 min-h-0 flex flex-col">
             <ReaderPanelIframe
               panel={activePanel}
-              paper={
-                activePaper
-                  ? {
-                      id: activePaper.id,
-                      title: activePaper.title,
-                      authors: activePaper.authors,
-                      year: activePaper.year,
-                      bibtexKey: activePaper.bibtexKey,
-                      filename: activePaper.filename,
-                    }
-                  : null
-              }
+              paper={paperContextForPanel}
               pendingSelection={pendingSelectionForPanel}
-              onJumpPage={(page, targetPaperId) => {
-                if (targetPaperId && targetPaperId !== activePaperId) {
-                  const matched = papers.find((p) => p.id === targetPaperId);
-                  if (matched) setActivePaperId(matched.id);
-                }
-                setScrollToPage({ page, nonce: Date.now() });
-              }}
+              onJumpPage={handleJumpPage}
               onInsertTex={onInsertIntoWriteFile}
               onNavigateMode={onNavigateMode}
               onRefreshWorkspace={onRefreshWorkspace}

@@ -533,3 +533,34 @@ html[data-paperpi-theme="active"][data-pdf-mode="invert"] [data-pdf-page] canvas
 .paperpi-ann-flash {
   animation: paperpiAnnFlash 1.25s ease-out;
 }
+
+/* Mobile specialized utilities & theme bridge (activated by layout plugin) */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+html[data-paperpi-layout="mobile"] .cm-editor {
+  font-size: 12px;
+  line-height: 1.65;
+}
+html[data-paperpi-layout="mobile"] .cm-gutters {
+  padding-right: 4px;
+}
+
+html[data-paperpi-theme="active"] .bg-\[\#F9F8F6\]\/95 {
+  background-color: color-mix(in srgb, var(--bg-chrome) 95%, transparent);
+}
+html[data-paperpi-theme="active"] .bg-\[\#F9F8F6\]\/70 {
+  background-color: color-mix(in srgb, var(--bg-chrome) 70%, transparent);
+}
+html[data-paperpi-theme="active"] .bg-\[\#2B4C7E\]\/10 {
+  background-color: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+html[data-paperpi-theme="active"] .bg-\[\#EAE7E0\]\/80 {
+  background-color: color-mix(in srgb, var(--bg-sidebar) 85%, transparent);
+}
+

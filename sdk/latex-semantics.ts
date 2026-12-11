@@ -35,6 +35,9 @@ export interface SemanticElementMeta {
   graphicsPaths?: string[];
   resolvedSvgPath?: string;
   hasTabular?: boolean;
+  macroWrapperEndLine?: number;
+  hasPrecedingMaketitle?: boolean;
+  captionBeforeGraphic?: boolean;
 }
 
 export interface LatexSemanticBlock {
@@ -136,7 +139,35 @@ const HEADING_RE =
   /\\(part|chapter|section|subsection|subsubsection|paragraph|subparagraph)\*?/;
 
 const NON_PARAGRAPH_DIRECTIVES_RE =
-  /^(?:\\(?:input|include|bibliographystyle|bibliography|maketitle|appendix|newpage|clearpage|cleardoublepage|pagebreak|vspace\*?|hspace\*?|medskip|bigskip|smallskip|noindent|par|label|centering|raggedright|raggedleft|tableofcontents|listoffigures|listoftables)\b|\\(?:begin|end)\{[^}]+\})\s*(?:(?:\[[^\]]*\])|(?:\{[^{}]*\}))*\s*$/;
+  /^(?:\\(?:input|include|bibliographystyle|bibliography|maketitle|appendix|newpage|clearpage|cleardoublepage|pagebreak|vspace\*?|hspace\*?|medskip|bigskip|smallskip|noindent|par|label|centering|raggedright|raggedleft|tableofcontents|listoffigures|listoftables|captionsetup|hypersetup|pagestyle|thispagestyle|makeatletter|makeatother|onecolumn|hfill|vfill)\b|\\(?:begin|end)\{[^}]+\})\s*(?:(?:\[[^\]]*\])|(?:\{[^{}]*\}))*\s*$/;
+
+const WRAPPER_CANDIDATE_ENVS = new Set([
+  "center",
+  "minipage",
+  "flushleft",
+  "flushright",
+]);
+
+function isNonParagraphDirectiveLine(trimmed: string): boolean {
+  if (!trimmed) return true;
+  if (/^[}\])]+$/.test(trimmed)) return true;
+  if (NON_PARAGRAPH_DIRECTIVES_RE.test(trimmed)) return true;
+  if (/^\\(?:twocolumn|onecolumn)\b/.test(trimmed)) return true;
+  if (
+    /^\\(?:(?:re)?newcommand|providecommand)\*?(?:\s*\{|\s*\\)/.test(trimmed)
+  ) {
+    return true;
+  }
+  if (/^\\(?:[gex]?def|let)\s*\\/.test(trimmed)) return true;
+  if (
+    /^\\(?:captionsetup|hypersetup|setlength|addtolength|setcounter|addtocounter|vskip|hskip|title|author|date|iccvfinalcopy|cvprfinalcopy|eccvfinalcopy)\b/.test(
+      trimmed,
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
 
 interface LineSpan {
   lineNumber: number;
@@ -391,6 +422,124 @@ function findUnescapedDoubleDollar(text: string, startAt = 0): number {
   return -1;
 }
 
+function findCaptionOfArgs(
+  text: string,
+): Array<{ target: string; caption: string; index: number }> {
+  const token = "\\captionof";
+  const results: Array<{ target: string; caption: string; index: number }> = [];
+  let idx = 0;
+  while (idx < text.length) {
+    const pos = text.indexOf(token, idx);
+    if (pos === -1) break;
+    let cursor = pos + token.length;
+    if (text[cursor] === "*") {
+      cursor++;
+    } else if (text[cursor] && /[a-zA-Z@]/.test(text[cursor])) {
+      idx = cursor;
+      continue;
+    }
+    const targetGrp = readBalancedGroup(text, cursor, "{", "}");
+    if (!targetGrp) {
+      idx = cursor;
+      continue;
+    }
+    cursor = targetGrp.nextIdx;
+    while (cursor < text.length && /\s/.test(text[cursor])) cursor++;
+    if (text[cursor] === "[") {
+      const opt = readBalancedGroup(text, cursor, "[", "]");
+      if (opt) cursor = opt.nextIdx;
+    }
+    const captionGrp = readBalancedGroup(text, cursor, "{", "}");
+    if (captionGrp) {
+      results.push({
+        target: targetGrp.content.trim().toLowerCase(),
+        caption: captionGrp.content.trim(),
+        index: pos,
+      });
+      idx = captionGrp.nextIdx;
+    } else {
+      idx = cursor;
+    }
+  }
+  return results;
+}
+
+function findMatchingEnvEnd(
+  spans: LineSpan[],
+  startIdx: number,
+  endIdx: number,
+  envName: string,
+): number {
+  let depth = 0;
+  for (let j = startIdx; j <= endIdx; j++) {
+    const clean = spans[j].clean;
+    depth += countOccurrences(clean, `\\begin{${envName}}`);
+    depth -= countOccurrences(clean, `\\end{${envName}}`);
+    if (depth <= 0) return j;
+  }
+  return -1;
+}
+
+function findTwocolumnClosingIdx(
+  spans: LineSpan[],
+  startIdx: number,
+  endIdx: number,
+): number {
+  const firstClean = spans[startIdx].clean;
+  const cmdIdx = firstClean.indexOf("\\twocolumn");
+  if (cmdIdx === -1) return -1;
+
+  let bracketDepth = 0;
+  let braceDepth = 0;
+  let started = false;
+
+  for (let j = startIdx; j <= endIdx; j++) {
+    const line = spans[j].clean;
+    const startCol = j === startIdx ? cmdIdx + "\\twocolumn".length : 0;
+    for (let k = startCol; k < line.length; k++) {
+      const ch = line[k];
+      if (ch === "\\" && k + 1 < line.length) {
+        k++;
+        continue;
+      }
+      if (!started) {
+        if (/\s/.test(ch)) continue;
+        if (ch !== "[") return -1;
+        started = true;
+        bracketDepth = 1;
+        continue;
+      }
+      if (ch === "{") {
+        braceDepth++;
+      } else if (ch === "}") {
+        if (braceDepth > 0) braceDepth--;
+      } else if (ch === "[" && braceDepth === 0) {
+        bracketDepth++;
+      } else if (ch === "]" && braceDepth === 0) {
+        bracketDepth--;
+        if (bracketDepth === 0) return j;
+      }
+    }
+  }
+  return -1;
+}
+
+function classifyWrapperEnvKind(innerClean: string): SemanticElementKind | null {
+  if (/\\begin\{(?:figure|table)\*?\}/.test(innerClean)) return null;
+  const captionOfs = findCaptionOfArgs(innerClean);
+  const hasFigCaption = captionOfs.some((c) => c.target === "figure");
+  const hasTableCaption = captionOfs.some((c) => c.target === "table");
+  const hasGraphics = /\\includegraphics(?:\s*\[|\s*\{)/.test(innerClean);
+  const hasTikz = /\\begin\{tikzpicture\}/.test(innerClean);
+  const hasTabular =
+    /\\begin\{tabular[x*]?\}/.test(innerClean) ||
+    /\\(?:toprule|midrule|bottomrule)\b/.test(innerClean);
+
+  if (hasFigCaption || hasGraphics || hasTikz) return "figure";
+  if (hasTableCaption || hasTabular) return "table";
+  return null;
+}
+
 function extractEnvMetadata(
   kind: SemanticElementKind,
   envName: string,
@@ -399,7 +548,9 @@ function extractEnvMetadata(
   const labels = findCommandArgsAll(cleanJoined, "label", false);
   const label = labels[0];
   const captions = findCommandArgsAll(cleanJoined, "caption", true);
-  const title = captions[0] ? cleanLatexDisplayText(captions[0]) : undefined;
+  const captionOfs = findCaptionOfArgs(cleanJoined);
+  const rawCaption = captions[0] ?? captionOfs[0]?.caption;
+  const title = rawCaption ? cleanLatexDisplayText(rawCaption) : undefined;
   const meta: SemanticElementMeta = {
     envName,
     ...(title ? { title } : {}),
@@ -408,6 +559,11 @@ function extractEnvMetadata(
   if (kind === "figure") {
     const paths = findCommandArgsAll(cleanJoined, "includegraphics", true);
     if (paths.length > 0) meta.graphicsPaths = paths;
+    const capIdx = cleanJoined.search(/\\caption(?:of)?\*?(?:\s*\[|\s*\{)/);
+    const gfxIdx = cleanJoined.search(/\\includegraphics(?:\s*\[|\s*\{)/);
+    if (capIdx !== -1 && gfxIdx !== -1 && capIdx < gfxIdx) {
+      meta.captionBeforeGraphic = true;
+    }
   }
   if (kind === "table") {
     meta.hasTabular =
@@ -449,6 +605,12 @@ export function parseLatexSemanticBlocks(
   const blocks: LatexSemanticBlock[] = [];
   const kindCounts = new Map<SemanticElementKind, number>();
 
+  let activeWrapper: {
+    startIdx: number;
+    endIdx: number;
+    maketitleIdx: number | null;
+  } | null = null;
+
   const pushBlock = (
     kind: SemanticElementKind,
     sIdx: number,
@@ -461,6 +623,20 @@ export function parseLatexSemanticBlocks(
     const ord = (kindCounts.get(kind) ?? 0) + 1;
     kindCounts.set(kind, ord);
     const sliceClean = spans.slice(clampedS, clampedE + 1).map((s) => s.clean);
+    const enrichedMeta: SemanticElementMeta = { ...meta };
+    if (
+      activeWrapper &&
+      clampedS >= activeWrapper.startIdx &&
+      clampedE <= activeWrapper.endIdx
+    ) {
+      enrichedMeta.macroWrapperEndLine = spans[activeWrapper.endIdx].lineNumber;
+      if (
+        activeWrapper.maketitleIdx !== null &&
+        activeWrapper.maketitleIdx < clampedS
+      ) {
+        enrichedMeta.hasPrecedingMaketitle = true;
+      }
+    }
     blocks.push({
       id: `${file}#${kind}:${ord}`,
       kind,
@@ -470,7 +646,7 @@ export function parseLatexSemanticBlocks(
       fromOffset: spans[clampedS].from,
       toOffset: spans[clampedE].to,
       fingerprint: makeFingerprint(sliceClean, label),
-      meta,
+      meta: enrichedMeta,
     });
   };
 
@@ -499,6 +675,28 @@ export function parseLatexSemanticBlocks(
   for (let i = startIdx; i <= endIdx; i++) {
     const clean = spans[i].clean;
     const trimmed = clean.trim();
+
+    if (activeWrapper && i > activeWrapper.endIdx) {
+      activeWrapper = null;
+    }
+
+    // Track \twocolumn[...] optional full-width wrapper spans (e.g. ICCV/CVPR teasers)
+    if (!activeWrapper && /^\\twocolumn\s*\[/.test(trimmed)) {
+      const closeIdx = findTwocolumnClosingIdx(spans, i, endIdx);
+      if (closeIdx >= i) {
+        activeWrapper = {
+          startIdx: i,
+          endIdx: closeIdx,
+          maketitleIdx: /\\maketitle\b/.test(clean) ? i : null,
+        };
+      }
+    } else if (
+      activeWrapper &&
+      activeWrapper.maketitleIdx === null &&
+      /\\maketitle\b/.test(clean)
+    ) {
+      activeWrapper.maketitleIdx = i;
+    }
 
     // 1. Inside verbatim/comment block
     if (verbatimEnv) {
@@ -573,7 +771,17 @@ export function parseLatexSemanticBlocks(
     const beginEnvMatch = clean.match(/\\begin\{([^}]+)\}/);
     if (beginEnvMatch) {
       const envName = beginEnvMatch[1];
-      const kind = envToKind(envName);
+      let kind = envToKind(envName);
+      if (!kind && WRAPPER_CANDIDATE_ENVS.has(envName)) {
+        const matchEnd = findMatchingEnvEnd(spans, i, endIdx, envName);
+        if (matchEnd >= i) {
+          const innerClean = spans
+            .slice(i, matchEnd + 1)
+            .map((s) => s.clean)
+            .join("\n");
+          kind = classifyWrapperEnvKind(innerClean);
+        }
+      }
       if (kind) {
         flushParagraph();
         const openCount = countOccurrences(clean, `\\begin{${envName}}`);
@@ -706,8 +914,62 @@ export function parseLatexSemanticBlocks(
       }
     }
 
-    // Structural directives (like \input, \label alone, \bibliographystyle, non-semantic \begin/\end)
-    if (NON_PARAGRAPH_DIRECTIVES_RE.test(trimmed)) {
+    // Bare teaser figure/table inside \twocolumn[...] without \begin{center}
+    if (
+      activeWrapper &&
+      (/^\\includegraphics(?:\s*\[|\s*\{)/.test(trimmed) ||
+        /^\\captionof\*?\s*\{(?:figure|table)\}/.test(trimmed))
+    ) {
+      flushParagraph();
+      let blockEnd = i;
+      let braceBal = 0;
+      const updateBalance = (txt: string) => {
+        for (let k = 0; k < txt.length; k++) {
+          const ch = txt[k];
+          if (ch === "\\" && k + 1 < txt.length) {
+            k++;
+            continue;
+          }
+          if (ch === "{") braceBal++;
+          else if (ch === "}" && braceBal > 0) braceBal--;
+        }
+      };
+      updateBalance(clean);
+      while (blockEnd + 1 < activeWrapper.endIdx) {
+        const nextTrim = spans[blockEnd + 1].clean.trim();
+        if (braceBal > 0) {
+          blockEnd++;
+          updateBalance(spans[blockEnd].clean);
+          continue;
+        }
+        if (
+          /^\\(?:includegraphics|captionof|label|captionsetup|centering|vspace\*?)\b/.test(
+            nextTrim,
+          )
+        ) {
+          blockEnd++;
+          updateBalance(spans[blockEnd].clean);
+          continue;
+        }
+        break;
+      }
+      const joined = spans
+        .slice(i, blockEnd + 1)
+        .map((s) => s.clean)
+        .join("\n");
+      const teaserKind = classifyWrapperEnvKind(joined) || "figure";
+      const { label, meta } = extractEnvMetadata(
+        teaserKind,
+        "twocolumn-teaser",
+        joined,
+      );
+      pushBlock(teaserKind, i, blockEnd, meta, label);
+      i = blockEnd;
+      continue;
+    }
+
+    // Structural directives (like \input, \label alone, \twocolumn, \renewcommand, \captionsetup, closing })
+    if (isNonParagraphDirectiveLine(trimmed)) {
       flushParagraph();
       continue;
     }
@@ -927,6 +1189,8 @@ const NON_VISIBLE_ARG_COMMANDS = new Set([
   "usepackage",
   "documentclass",
   "urlstyle",
+  "captionsetup",
+  "hypersetup",
 ]);
 
 const FIRST_ARG_META_COMMANDS = new Set([
@@ -934,6 +1198,7 @@ const FIRST_ARG_META_COMMANDS = new Set([
   "colorbox",
   "href",
   "hyperref",
+  "captionof",
 ]);
 
 const SECTION_OR_CAPTION_COMMANDS = new Set([
@@ -1034,6 +1299,10 @@ function buildLatexProjection(
         if (optArg) cursor = optArg.nextIdx;
         const firstArg = readBalancedGroup(slice, cursor, "{", "}");
         if (firstArg) cursor = firstArg.nextIdx;
+        if (cmd === "captionof") {
+          const shortCaption = readBalancedGroup(slice, cursor, "[", "]");
+          if (shortCaption) cursor = shortCaption.nextIdx;
+        }
         i = cursor - 1;
         continue;
       }

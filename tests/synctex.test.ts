@@ -277,4 +277,147 @@ describe("Tectonic + Pure-TS SyncTeX & Semantic Element Integration", () => {
       await kernel.shutdown();
     }
   });
+
+  it("isolates ICCV/CVPR twocolumn[{ \\maketitle \\begin{center} \\includegraphics \\captionof{figure} }] cleanly without title bleed or split inner caption boxes", async () => {
+    const ws = await makeTempDir("paperpi-twocol-teaser-");
+    await fsp.mkdir(path.join(ws, "figures"), { recursive: true });
+    const archSvg = await fsp.readFile(
+      path.resolve(import.meta.dirname, "../sample-paper/figures/arch.svg"),
+      "utf8",
+    );
+    const { pdfBytes } = await svgToVectorPdf(archSvg);
+    await fsp.writeFile(path.join(ws, "figures", "teaser.pdf"), pdfBytes);
+
+    const tex = [
+      "\\documentclass[10pt,twocolumn]{article}",
+      "\\usepackage[margin=0.8in]{geometry}",
+      "\\usepackage{graphicx}",
+      "\\usepackage{caption}",
+      "\\usepackage{amsmath}",
+      "\\title{Partition Mass Conservation: In-Context Bounded-Memory KV Compression for Long and Streaming Video Understanding}",
+      "\\author{Anonymous ICCV submission \\\\ Paper ID 4819}",
+      "\\date{}",
+      "\\begin{document}",
+      "\\twocolumn[{",
+      "\\renewcommand\\twocolumn[1][]{#1}%",
+      "\\maketitle",
+      "\\begin{center}",
+      "  \\centering",
+      "  \\captionsetup{hypcap=false}",
+      "  \\includegraphics[width=\\textwidth,height=190pt]{figures/teaser.pdf}",
+      "  \\captionof{figure}{\\textbf{ACQ (Asymmetric Cumulant Quadrature: mass-and-variance compensated KV cards) at bounded memory, with zero trained parameters.} \\textbf{(a)} Accuracy--memory frontier on $7{,}988\\mathrm{Q}/3{,}490\\mathrm{V}$ with frozen \\texttt{Qwen3-VL-8B}: ACQ reaches $63.33\\%$ at $14.48\\,\\mathrm{MiB}$, $+2.28\\%$ relative to the $356\\,\\mathrm{MiB}$ ReKV-style Full-Bank ($p<10^{-4}$) and $-3.04\\%$ relative to uncompressed Full-KV. \\textbf{(b)} At matched memory ACQ beats contiguous CompKV and ClusterKV by $7.2\\text{--}17.1\\%$ ($p<10^{-4}$) and statistically ties K-means-grafted CompKV ($p=0.107\\text{--}0.488$) on three suites.}",
+      "  \\label{fig:teaser}",
+      "\\end{center}",
+      "}]",
+      "",
+      "\\begin{abstract}",
+      "Caching the key-value states of a long video lets a frozen vision-language model answer many questions without re-encoding frames.",
+      "\\end{abstract}",
+      "",
+      "\\section{Introduction}",
+      "Interactive reasoning over long videos requires bounded memory. " +
+        "Additional prose to establish two balanced columns on page one. ".repeat(35),
+      "\\end{document}",
+      "",
+    ].join("\n");
+    await fsp.writeFile(path.join(ws, "main.tex"), tex, "utf8");
+
+    const buildDir = await makeTempDir("paperpi-twocol-build-");
+    execFileSync(
+      getTectonicBin(),
+      ["--synctex", "--keep-logs", "-o", buildDir, path.join(ws, "main.tex")],
+      { cwd: ws, encoding: "utf8", timeout: 60_000 },
+    );
+
+    const synctexBuf = await fsp.readFile(path.join(buildDir, "main.synctex.gz"));
+    const index = parseSyncTexBuffer(synctexBuf, ws);
+
+    const semanticMap = buildSemanticElementMap(index, {
+      mainFile: "main.tex",
+      readFileSync: (relPath) => {
+        const abs = path.resolve(ws, relPath);
+        return fs.existsSync(abs) ? fs.readFileSync(abs, "utf8") : null;
+      },
+      fileExistsSync: (relPath) => fs.existsSync(path.resolve(ws, relPath)),
+    });
+
+    // 1. Teaser parsed as figure covering lines 13..19 with ONE clean merged rect (graphic + full 6-line caption)
+    const teaser = semanticMap.elements.find((e) => e.kind === "figure");
+    assert.ok(teaser, "Expected teaser figure semantic element");
+    assert.equal(teaser.startLine, 13);
+    assert.equal(teaser.endLine, 19);
+    assert.equal(teaser.fingerprint.label, "fig:teaser");
+    assert.equal(
+      teaser.rects.length,
+      1,
+      `Teaser must have 1 clean full-width rect without inner split boxes (got ${teaser.rects.length})`,
+    );
+
+    const rect = teaser.rects[0];
+    assert.equal(rect.page, 1);
+    assert.ok(
+      rect.yPt >= 165,
+      `Teaser top yPt=${rect.yPt} must exclude Title/Authors above it`,
+    );
+    assert.ok(
+      rect.heightPt >= 235,
+      `Teaser heightPt=${rect.heightPt} must cover both 190pt graphic and multi-line caption`,
+    );
+    assert.ok(
+      rect.widthPt >= 450,
+      `Teaser widthPt=${rect.widthPt} must span full two-column text width`,
+    );
+
+    // 2. Forward SyncTeX on the \captionof{figure} line (L17) hits the teaser figure cleanly
+    const fwdCaption = forwardLookup(index, "main.tex", 17, semanticMap);
+    assert.ok(fwdCaption);
+    assert.equal(fwdCaption.elementId, teaser.id);
+    assert.equal(fwdCaption.elementKind, "figure");
+    assert.equal(fwdCaption.rects?.length, 1);
+
+    // 3. Inverse SyncTeX on both the teaser graphic and caption returns lines 13..19
+    const invGraphic = inverseLookup(
+      index,
+      1,
+      rect.xPt + rect.widthPt / 2,
+      rect.yPt + 60,
+      semanticMap,
+    );
+    assert.ok(invGraphic);
+    assert.equal(invGraphic.elementId, teaser.id);
+    assert.equal(invGraphic.startLine, 13);
+    assert.equal(invGraphic.endLine, 19);
+
+    const invCaption = inverseLookup(
+      index,
+      1,
+      rect.xPt + rect.widthPt / 2,
+      rect.yPt + rect.heightPt - 15,
+      semanticMap,
+    );
+    assert.ok(invCaption);
+    assert.equal(invCaption.elementId, teaser.id);
+
+    // 4. Raw forwardLookup fallback on wrapper close line (L20) must NOT return contained split sub-rects
+    const rawFallback = forwardLookup(index, "main.tex", 20, null);
+    assert.ok(rawFallback);
+    const rawRects = rawFallback.rects || [];
+    for (let i = 0; i < rawRects.length; i++) {
+      for (let j = 0; j < rawRects.length; j++) {
+        if (i === j || rawRects[i].page !== rawRects[j].page) continue;
+        const a = rawRects[i];
+        const b = rawRects[j];
+        const x0 = Math.max(a.xPt, b.xPt);
+        const y0 = Math.max(a.yPt, b.yPt);
+        const x1 = Math.min(a.xPt + a.widthPt, b.xPt + b.widthPt);
+        const y1 = Math.min(a.yPt + a.heightPt, b.yPt + b.heightPt);
+        const inter = x1 > x0 && y1 > y0 ? (x1 - x0) * (y1 - y0) : 0;
+        const minArea = Math.min(a.widthPt * a.heightPt, b.widthPt * b.heightPt);
+        assert.ok(
+          inter / Math.max(1, minArea) < 0.85,
+          `Raw forwardLookup returned overlapping contained sub-rects: ${JSON.stringify(rawRects)}`,
+        );
+      }
+    }
+  });
 });

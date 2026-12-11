@@ -1,0 +1,299 @@
+<!DOCTYPE html><html class="light" lang="en"><head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport">
+<title>PaperPi · icml2026-sparse-routing</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#2B4C7E",
+            "background-light": "#f6f7f8",
+            "background-dark": "#14181e",
+          },
+          fontFamily: {
+            "display": ["Public Sans"]
+          },
+          borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px"},
+        },
+      },
+    }
+  </script>
+<link href="https://fonts.googleapis.com" rel="preconnect">
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;1,400&amp;family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&amp;family=Public+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #F9F8F6;
+      color: #1A1A1A;
+      -webkit-font-smoothing: antialiased;
+    }
+    .font-mono-code {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .font-serif-paper {
+      font-family: 'Newsreader', Georgia, serif;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+    }
+    /* Custom subtle scrollbar for code area */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="min-h-screen flex flex-col bg-[#F9F8F6] text-[#1A1A1A] pb-20">
+<!-- TopAppBar (40px ultra-thin, no border-b per Shell Border Ban, tonal separation) -->
+<header class="sticky top-0 z-40 w-full h-10 bg-[#F9F8F6]/95 backdrop-blur-sm flex justify-between items-center px-3 shadow-[0_1px_2px_rgba(26,26,26,0.03)]">
+<div class="flex items-center gap-1.5 min-w-0">
+<span class="material-symbols-outlined text-[18px] text-[#6B6862] shrink-0" data-icon="article">article</span>
+<span class="font-display text-sm font-bold tracking-tight text-[#1A1A1A] shrink-0">PaperPi</span>
+<span class="text-[#6B6862] text-xs font-normal truncate">· icml2026-sparse-routing</span>
+</div>
+<div class="flex items-center gap-1.5 shrink-0">
+<!-- Tectonic status pill -->
+<div class="flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F3F1EC] text-[11px] font-medium text-[#6B6862]">
+<span class="w-1.5 h-1.5 rounded-full bg-[#166534]"></span>
+<span>Tectonic · 0.7s</span>
+</div>
+<!-- Pi action button -->
+<button class="px-2 py-0.5 rounded bg-primary text-white text-[11px] font-semibold tracking-tight active:opacity-75 transition-opacity duration-150" type="button">
+        Pi
+      </button>
+</div>
+</header>
+<!-- Segmented Control -->
+<div class="px-3 pt-2.5 pb-2 bg-[#F9F8F6]">
+<div class="grid grid-cols-2 p-0.5 rounded-lg bg-[#F3F1EC] border border-[#E7E5E0]">
+<button class="py-1.5 text-xs font-medium rounded-md bg-white text-[#1A1A1A] shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-all" id="tab-editor" onclick="switchView('editor')" type="button">
+        Editor
+      </button>
+<button class="py-1.5 text-xs font-medium rounded-md text-[#6B6862] hover:text-[#1A1A1A] transition-all" id="tab-preview" onclick="switchView('preview')" type="button">
+        PDF Preview
+      </button>
+</div>
+</div>
+<!-- EDITOR VIEW -->
+<main class="flex-1 flex flex-col px-3 pb-4" id="view-editor">
+<!-- File Breadcrumb -->
+<div class="flex items-center justify-between py-1.5 px-1 mb-1">
+<div class="flex items-center gap-2 min-w-0">
+<button aria-label="Open file drawer" class="p-1 -ml-1 rounded hover:bg-[#F3F1EC] text-[#6B6862] active:scale-95 transition-all" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="folder_open">folder_open</span>
+</button>
+<span class="font-mono-code text-[11px] text-[#6B6862] truncate">
+<span class="text-[#1A1A1A] font-medium">sections/01-intro.tex</span> — Line 26
+        </span>
+</div>
+<span class="text-[10px] font-mono-code text-[#6B6862] bg-[#F3F1EC] px-1.5 py-0.5 rounded">LaTeX</span>
+</div>
+<!-- Pure White Editor Canvas -->
+<div class="bg-white border border-[#E7E5E0] rounded-lg overflow-hidden">
+<div class="py-2.5 text-[12px] leading-[1.65] font-mono-code overflow-x-auto no-scrollbar">
+<!-- Line 19 -->
+<div class="flex px-2 hover:bg-[#F9F8F6]">
+<span class="w-7 shrink-0 text-right pr-2.5 text-[#6B6862]/60 select-none text-[11px]">19</span>
+<span class="text-primary font-medium">\section{Introduction}</span>
+</div>
+<!-- Line 20 -->
+<div class="flex px-2 hover:bg-[#F9F8F6]">
+<span class="w-7 shrink-0 text-right pr-2.5 text-[#6B6862]/60 select-none text-[11px]">20</span>
+<span class="text-[#6B6862]">\label{sec:intro}</span>
+</div>
+<!-- Line 21 -->
+<div class="flex px-2 hover:bg-[#F9F8F6]">
+<span class="w-7 shrink-0 text-right pr-2.5 text-[#6B6862]/60 select-none text-[11px]">21</span>
+<span class="text-[#1A1A1A]">&nbsp;</span>
+</div>
+<!-- Line 22 -->
+<div class="flex px-2 hover:bg-[#F9F8F6]">
+<span class="w-7 shrink-0 text-right pr-2.5 text-[#6B6862]/60 select-none text-[11px]">22</span>
+<span class="text-[#1A1A1A]">Mixture-of-Experts (MoE) architectures scale</span>
+</div>
+<!-- Line 23 -->
+<div class="flex px-2 hover:bg-[#F9F8F6]">
+<span class="w-7 shrink-0 text-right pr-2.5 text-[#6B6862]/60 select-none text-[11px]">23</span>
+<span class="text-[#1A1A1A]">model capacity by routing tokens to sparse</span>
+</div>
+<!-- Line 24 -->
+<div class="flex px-2 hover:bg-[#F9F8F6]">
+<span class="w-7 shrink-0 text-right pr-2.5 text-[#6B6862]/60 select-none text-[11px]">24</span>
+<span class="text-[#1A1A1A]">expert subsets <span class="text-primary">\cite{shazeer2017outrageously}</span>.</span>
+</div>
+<!-- Line 25 -->
+<div class="flex px-2 hover:bg-[#F9F8F6]">
+<span class="w-7 shrink-0 text-right pr-2.5 text-[#6B6862]/60 select-none text-[11px]">25</span>
+<span class="text-[#1A1A1A]">&nbsp;</span>
+</div>
+<!-- Inline AI Diff Block: Deletions (Lines 26-28) -->
+<div class="flex px-2 bg-[#FDECEC] border-l-2 border-[#B42318]">
+<span class="w-7 shrink-0 text-right pr-2.5 text-[#B42318]/70 select-none text-[11px]">26</span>
+<span class="text-[#B42318] line-through">However, standard top-$k$ routing often</span>
+</div>
+<div class="flex px-2 bg-[#FDECEC] border-l-2 border-[#B42318]">
+<span class="w-7 shrink-0 text-right pr-2.5 text-[#B42318]/70 select-none text-[11px]">27</span>
+<span class="text-[#B42318] line-through">suffers from severe load imbalance and</span>
+</div>
+<div class="flex px-2 bg-[#FDECEC] border-l-2 border-[#B42318]">
+<span class="w-7 shrink-0 text-right pr-2.5 text-[#B42318]/70 select-none text-[11px]">28</span>
+<span class="text-[#B42318] line-through">incurs high communication overhead.</span>
+</div>
+<!-- Inline AI Diff Block: Insertions (Lines 29-32) -->
+<div class="flex px-2 bg-[#ECFDF3] border-l-2 border-[#166534]">
+<span class="w-7 shrink-0 text-right pr-2.5 text-[#166534]/70 select-none text-[11px]">29</span>
+<span class="text-[#166534]">Yet standard top-$k$ gating induces</span>
+</div>
+<div class="flex px-2 bg-[#ECFDF3] border-l-2 border-[#166534]">
+<span class="w-7 shrink-0 text-right pr-2.5 text-[#166534]/70 select-none text-[11px]">30</span>
+<span class="text-[#166534]">$\mathcal{O}(N \log E)$ all-to-all</span>
+</div>
+<div class="flex px-2 bg-[#ECFDF3] border-l-2 border-[#166534]">
+<span class="w-7 shrink-0 text-right pr-2.5 text-[#166534]/70 select-none text-[11px]">31</span>
+<span class="text-[#166534]">dispatch bottlenecks <span class="font-medium">\cite{fedus2022switch}</span></span>
+</div>
+<div class="flex px-2 bg-[#ECFDF3] border-l-2 border-[#166534]">
+<span class="w-7 shrink-0 text-right pr-2.5 text-[#166534]/70 select-none text-[11px]">32</span>
+<span class="text-[#166534]">under strict capacity constraints.</span>
+</div>
+<!-- Line 33 -->
+<div class="flex px-2 hover:bg-[#F9F8F6]">
+<span class="w-7 shrink-0 text-right pr-2.5 text-[#6B6862]/60 select-none text-[11px]">33</span>
+<span class="text-[#1A1A1A]">&nbsp;</span>
+</div>
+<!-- Line 34 -->
+<div class="flex px-2 hover:bg-[#F9F8F6]">
+<span class="w-7 shrink-0 text-right pr-2.5 text-[#6B6862]/60 select-none text-[11px]">34</span>
+<span class="text-[#1A1A1A]">We formulate this as a linear assignment:</span>
+</div>
+<!-- Line 35 -->
+<div class="flex px-2 hover:bg-[#F9F8F6]">
+<span class="w-7 shrink-0 text-right pr-2.5 text-[#6B6862]/60 select-none text-[11px]">35</span>
+<span class="text-primary">\begin{equation} \min_{P \in \mathcal{U}} \langle P, C \rangle \end{equation}</span>
+</div>
+</div>
+</div>
+<!-- Compact Floating AI Prompt Bar -->
+<div class="mt-3 bg-white border border-[#E7E5E0] rounded-xl p-3 shadow-[0_2px_8px_rgba(26,26,26,0.04)]">
+<!-- Prompt Input Row -->
+<div class="flex items-start gap-2 pb-2.5 border-b border-[#E7E5E0]">
+<span class="px-1.5 py-0.5 rounded bg-[#F3F1EC] text-[#6B6862] font-mono-code text-[10px] font-medium shrink-0 mt-0.5">⌘K</span>
+<p class="text-xs text-[#1A1A1A] leading-snug font-medium">
+          Tighten for ICML style, emphasize complexity bound
+        </p>
+</div>
+<!-- Metadata & Pills Row -->
+<div class="flex flex-wrap items-center justify-between gap-2 pt-2.5 pb-3">
+<div class="flex items-center gap-1.5">
+<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[11px] font-medium">
+            ICML Polish
+          </span>
+<span class="text-[11px] text-[#6B6862]">
+            2 \cite &amp; 1 equation preserved
+          </span>
+</div>
+</div>
+<!-- Action Buttons Row -->
+<div class="flex items-center justify-end gap-2">
+<button class="px-2.5 py-1.5 rounded-md border border-[#E7E5E0] bg-[#F9F8F6] text-[#6B6862] text-xs font-medium hover:bg-[#F3F1EC] active:scale-95 transition-all" type="button">
+          Retry
+        </button>
+<button class="px-2.5 py-1.5 rounded-md border border-[#E7E5E0] bg-white text-[#B42318] text-xs font-medium hover:bg-[#FDECEC] active:scale-95 transition-all" type="button">
+          Reject
+        </button>
+<button class="px-3 py-1.5 rounded-md bg-primary text-white text-xs font-medium hover:opacity-90 active:scale-95 transition-all" type="button">
+          Accept
+        </button>
+</div>
+</div>
+</main>
+<!-- PDF PREVIEW VIEW (Hidden by default, toggled via segmented control) -->
+<main class="hidden flex-1 flex-col px-3 pb-4" id="view-preview">
+<div class="flex items-center justify-between py-1.5 px-1 mb-1">
+<span class="font-mono-code text-[11px] text-[#6B6862]">main.pdf · Page 1 of 9</span>
+<span class="text-[11px] text-[#6B6862]">100%</span>
+</div>
+<div class="bg-[#EFECE6] p-3 rounded-lg border border-[#E7E5E0]">
+<div class="bg-white p-6 rounded shadow-[0_1px_3px_rgba(0,0,0,0.06)] font-serif-paper text-[#1A1A1A]">
+<p class="text-[10px] uppercase tracking-widest text-[#6B6862] text-center mb-2">ICML 2026 Submission</p>
+<h1 class="text-lg font-semibold leading-tight text-center mb-4">
+          Sparse Routing via Sinkhorn-Knopp Optimal Transport
+        </h1>
+<h2 class="text-sm font-semibold mb-1.5">1. Introduction</h2>
+<p class="text-[13px] leading-relaxed text-[#1A1A1A]/90 mb-3">
+          Mixture-of-Experts (MoE) architectures scale model capacity by routing tokens to sparse expert subsets (Shazeer et al., 2017). Yet standard top-<em>k</em> gating induces <span class="italic">O</span>(<em>N</em> log <em>E</em>) all-to-all dispatch bottlenecks (Fedus et al., 2022) under strict capacity constraints.
+        </p>
+<p class="text-[13px] leading-relaxed text-[#1A1A1A]/90 mb-2">
+          We formulate this as a linear assignment:
+        </p>
+<div class="py-2 text-center text-[13px] italic">
+          min<sub>P ∈ U</sub> ⟨P, C⟩ &nbsp;&nbsp;&nbsp;&nbsp; (1)
+        </div>
+</div>
+</div>
+</main>
+<!-- BottomNavBar (Shared Component, no border-t per Shell Border Ban, 'Write' active) -->
+<div id="more-menu" class="hidden fixed bottom-16 right-3 z-50 w-52 bg-white border border-[#E7E5E0] rounded-xl shadow-lg py-1.5"><a href="#" class="flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-[#1A1A1A] hover:bg-[#F3F1EC] transition-colors"><span class="material-symbols-outlined text-[18px] text-[#6B6862]">model_training</span><span>Models</span></a><a href="#" class="flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-[#1A1A1A] hover:bg-[#F3F1EC] transition-colors"><span class="material-symbols-outlined text-[18px] text-[#6B6862]">source</span><span>Workspace &amp; Git</span></a><a href="#" class="flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-[#1A1A1A] hover:bg-[#F3F1EC] transition-colors"><span class="material-symbols-outlined text-[18px] text-[#6B6862]">library_books</span><span>Library</span></a><a href="#" class="flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-[#1A1A1A] hover:bg-[#F3F1EC] transition-colors"><span class="material-symbols-outlined text-[18px] text-[#6B6862]">settings</span><span>Settings</span></a></div><nav class="fixed bottom-0 left-0 w-full z-50 flex justify-around items-center px-2 py-1.5 bg-[#F9F8F6]/95 backdrop-blur-sm shadow-[0_-1px_4px_rgba(26,26,26,0.04)]">
+<!-- Write (Active) -->
+<a class="flex flex-col items-center justify-center bg-primary/10 text-primary rounded-lg px-3 py-1.5 active:scale-95 transition-all duration-150" href="#">
+<span class="material-symbols-outlined text-[20px]" data-icon="edit_note">edit_note</span>
+<span class="text-xs font-medium mt-0.5">Write</span>
+</a>
+<!-- Read (Inactive) -->
+<a class="flex flex-col items-center justify-center text-[#6B6862] hover:bg-[#F3F1EC] hover:text-[#1A1A1A] rounded-lg px-3 py-1.5 active:scale-95 transition-all duration-150" href="#">
+<span class="material-symbols-outlined text-[20px]" data-icon="menu_book">menu_book</span>
+<span class="text-xs font-medium mt-0.5">Read</span>
+</a>
+<!-- Extensions (Inactive) -->
+<a class="flex flex-col items-center justify-center text-[#6B6862] hover:bg-[#F3F1EC] hover:text-[#1A1A1A] rounded-lg px-3 py-1.5 active:scale-95 transition-all duration-150" href="#">
+<span class="material-symbols-outlined text-[20px]" data-icon="extension">extension</span>
+<span class="text-xs font-medium mt-0.5">Extensions</span>
+</a>
+<button type="button" onclick="document.getElementById('more-menu').classList.toggle('hidden')" class="flex flex-col items-center justify-center text-[#6B6862] hover:bg-[#F3F1EC] hover:text-[#1A1A1A] rounded-lg px-3 py-1.5 active:scale-95 transition-all duration-150"><span class="material-symbols-outlined text-[20px]" data-icon="more_horiz">more_horiz</span><span class="text-xs font-medium mt-0.5">More</span></button></nav>
+<script>
+    function switchView(view) {
+      const editorView = document.getElementById('view-editor');
+      const previewView = document.getElementById('view-preview');
+      const tabEditor = document.getElementById('tab-editor');
+      const tabPreview = document.getElementById('tab-preview');
+
+      if (view === 'editor') {
+        editorView.classList.remove('hidden');
+        editorView.classList.add('flex');
+        previewView.classList.add('hidden');
+        previewView.classList.remove('flex');
+
+        tabEditor.classList.add('bg-white', 'text-[#1A1A1A]', 'shadow-[0_1px_2px_rgba(0,0,0,0.04)]');
+        tabEditor.classList.remove('text-[#6B6862]');
+        tabPreview.classList.remove('bg-white', 'text-[#1A1A1A]', 'shadow-[0_1px_2px_rgba(0,0,0,0.04)]');
+        tabPreview.classList.add('text-[#6B6862]');
+      } else {
+        previewView.classList.remove('hidden');
+        previewView.classList.add('flex');
+        editorView.classList.add('hidden');
+        editorView.classList.remove('flex');
+
+        tabPreview.classList.add('bg-white', 'text-[#1A1A1A]', 'shadow-[0_1px_2px_rgba(0,0,0,0.04)]');
+        tabPreview.classList.remove('text-[#6B6862]');
+        tabEditor.classList.remove('bg-white', 'text-[#1A1A1A]', 'shadow-[0_1px_2px_rgba(0,0,0,0.04)]');
+        tabEditor.classList.add('text-[#6B6862]');
+      }
+    }
+  </script>
+
+
+</body></html>

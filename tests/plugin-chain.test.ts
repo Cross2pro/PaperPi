@@ -825,6 +825,75 @@ export const paperpi = definePaperPiSurface({
         200,
       );
       assert.equal((await kernel.app.request("/api/p/locale-zh-cn/stats")).status, 200);
+
+      // 9. Verify core open mobile.nav slot contributions + declarative requiresWorkspace pill + scoped remote-access survival
+      const coreUi = kernel.pluginHost.getUIContributions() as unknown as Record<string, unknown>;
+      assert.equal("layoutPacks" in coreUi, false);
+      assert.equal("resolvedLayout" in coreUi, false);
+      const tectonicPill = kernel.pluginHost
+        .getUIContributions()
+        .statusPills.find((p) => p.pluginId === "tectonic-compiler");
+      // When re-enabled, tectonic-status carries requiresWorkspace: true
+      await kernel.app.request("/api/plugins/tectonic-compiler/toggle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: true }),
+      });
+      const enabledCompilerPill = kernel.pluginHost
+        .getUIContributions()
+        .statusPills.find((p) => p.pluginId === "tectonic-compiler");
+      assert.equal(tectonicPill, undefined);
+      assert.equal(enabledCompilerPill?.requiresWorkspace, true);
+
+      // Issue a remote-access auth code, change tectonic-compiler settings AND remote-access settings via PUT /api/plugins/:id/settings,
+      // and confirm remote-access was never disposed (auth code remains intact + global state updated in-place).
+      const issueRes = await kernel.app.request("/api/p/remote-access/codes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ label: "keep-alive-check" }),
+      });
+      assert.equal(issueRes.status, 201);
+      const issueJson = (await issueRes.json()) as {
+        ok: boolean;
+        code: { id: string; status: string };
+      };
+      assert.equal(issueJson.ok, true);
+
+      const compilerPatchRes = await kernel.app.request(
+        "/api/plugins/tectonic-compiler/settings",
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ autoCompile: false }),
+        },
+      );
+      assert.equal(compilerPatchRes.status, 200);
+
+      const remotePatchRes = await kernel.app.request(
+        "/api/plugins/remote-access/settings",
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            codeTtlMinutes: 25,
+            customPublicUrl: "https://keep-alive.example.com/",
+          }),
+        },
+      );
+      assert.equal(remotePatchRes.status, 200);
+
+      const remoteStatusRes = await kernel.app.request("/api/p/remote-access/status");
+      assert.equal(remoteStatusRes.status, 200);
+      const remoteStatus = (await remoteStatusRes.json()) as {
+        settings: { codeTtlMinutes: number; customPublicUrl: string };
+        codes: Array<{ id: string; status: string }>;
+      };
+      assert.equal(remoteStatus.settings.codeTtlMinutes, 25);
+      assert.equal(remoteStatus.settings.customPublicUrl, "https://keep-alive.example.com");
+      assert.ok(
+        remoteStatus.codes.some((c) => c.id === issueJson.code.id && c.status === "active"),
+        "remote-access auth code must survive other plugin & in-place settings updates",
+      );
     } finally {
       await kernel.shutdown();
     }
@@ -975,6 +1044,19 @@ export const paperpi = definePaperPiSurface({
         badge: "Data",
       },
     });
+    api.contribute("mobile.nav", {
+      id: "mobile-data-studio",
+      priority: 25,
+      data: {
+        id: "data-studio",
+        label: "Data Studio",
+        icon: "table",
+        group: "more",
+        targetMode: "block:data",
+        requiresWorkspace: true,
+        badge: "Data",
+      },
+    });
     api.registerUI({
       i18n: {
         "zh-CN": {
@@ -1014,6 +1096,20 @@ export const paperpi = definePaperPiSurface({
         uiExt.resolvedLocale?.textOverrides?.["Send to Data Studio"],
         "发送到数据工作台",
       );
+
+      // Core open mobile.nav slot returns contributed items over /api/ui without layoutPacks/resolvedLayout bloat
+      const uiHttp = (await (await kernelExt.app.request("/api/ui")).json()) as {
+        slots?: Record<string, Array<{ id: string; pluginId: string; data: { id?: string; targetMode?: string } }>>;
+        layoutPacks?: unknown;
+        resolvedLayout?: unknown;
+      };
+      assert.equal("layoutPacks" in uiHttp, false);
+      assert.equal("resolvedLayout" in uiHttp, false);
+      const mobileNavEntry = (uiHttp.slots?.["mobile.nav"] || []).find(
+        (c) => c.id === "mobile-data-studio" && c.pluginId === "data-studio-mock",
+      );
+      assert.ok(mobileNavEntry, "mobile.nav slot should expose downstream plugin nav items");
+      assert.equal(mobileNavEntry.data.targetMode, "block:data");
     } finally {
       await kernelExt.shutdown();
     }

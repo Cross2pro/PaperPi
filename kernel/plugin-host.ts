@@ -116,6 +116,12 @@ interface ActivePluginState {
   servicesProvided: string[];
   unsubscribers: Array<() => void>;
   disposeCallbacks: Array<() => void | Promise<void>>;
+  settingsChangeCallbacks: Array<
+    (
+      patch: Record<string, unknown>,
+      fullSettings: Record<string, unknown>,
+    ) => void | Promise<void>
+  >;
   ui: {
     statusPills: StatusPillContribution[];
     readerActions: ReaderActionContribution[];
@@ -531,6 +537,7 @@ export class PluginHost {
       servicesProvided: [],
       unsubscribers: [],
       disposeCallbacks: [],
+      settingsChangeCallbacks: [],
       ui: {
         statusPills: [],
         readerActions: [],
@@ -753,6 +760,9 @@ export class PluginHost {
           ui: this.getUIContributions(),
         });
       },
+      onSettingsChange: (fn) => {
+        state.settingsChangeCallbacks.push(fn);
+      },
       onDispose: (fn) => {
         state.disposeCallbacks.push(fn);
       },
@@ -901,6 +911,90 @@ export class PluginHost {
             changed = true;
           }
         }
+      }
+    }
+
+    this.pushClientEvent("plugins:updated", {
+      plugins: this.listPlugins(),
+      ui: this.getUIContributions(),
+    });
+    return this.listPlugins().find((p) => p.id === id) || null;
+  }
+
+  async reloadPlugin(
+    id: string,
+    patch?: Record<string, unknown>,
+    fullSettings?: Record<string, unknown>,
+  ): Promise<PluginInfoSnapshot | null> {
+    const entry = this.discovered.get(id);
+    if (!entry) return null;
+
+    const existingState = this.active.get(id);
+    if (
+      existingState &&
+      existingState.settingsChangeCallbacks.length > 0 &&
+      patch !== undefined
+    ) {
+      const resolvedSettings = fullSettings ?? this.config.getPluginSettings(id);
+      for (const cb of existingState.settingsChangeCallbacks) {
+        try {
+          await cb(patch, resolvedSettings);
+        } catch (err) {
+          console.error(`[plugin-host] settingsChange error in "${id}":`, err);
+        }
+      }
+      this.pushClientEvent("plugins:updated", {
+        plugins: this.listPlugins(),
+        ui: this.getUIContributions(),
+      });
+      return this.listPlugins().find((p) => p.id === id) || null;
+    }
+
+    // Collect active plugins that transitively declare hard `requires` on `id`
+    const affectedIds = new Set<string>([id]);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const activeState of this.active.values()) {
+        const activeId = activeState.manifest.id;
+        if (affectedIds.has(activeId)) continue;
+        if (activeState.requires.some((dep) => affectedIds.has(dep))) {
+          affectedIds.add(activeId);
+          changed = true;
+        }
+      }
+    }
+    affectedIds.delete(id);
+
+    const dependentEntries = sortPluginActivationOrder(
+      [...affectedIds]
+        .map((depId) => this.discovered.get(depId))
+        .filter((e): e is DiscoveredPluginEntry => Boolean(e)),
+    );
+
+    for (const dep of [...dependentEntries].reverse()) {
+      await this.deactivatePlugin(dep.id);
+    }
+    await this.deactivatePlugin(id);
+
+    this.waitingOn.delete(id);
+    if (!entry.loadError && this.config.isPluginEnabled(id)) {
+      const missing = entry.requires.filter((dep) => !this.active.has(dep));
+      if (missing.length > 0) {
+        this.waitingOn.set(id, missing);
+      } else {
+        await this.activatePlugin(id, entry);
+      }
+    }
+
+    for (const dep of dependentEntries) {
+      if (dep.loadError || !this.config.isPluginEnabled(dep.id)) continue;
+      const missing = dep.requires.filter((reqId) => !this.active.has(reqId));
+      if (missing.length > 0) {
+        this.waitingOn.set(dep.id, missing);
+      } else {
+        this.waitingOn.delete(dep.id);
+        await this.activatePlugin(dep.id, dep);
       }
     }
 

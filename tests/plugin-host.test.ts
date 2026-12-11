@@ -156,7 +156,7 @@ export default function (pi: ExtensionAPI) {
     }
   });
 
-  it("verifies zero cross-plugin or plugin->kernel imports across all 5 built-in plugins", () => {
+  it("verifies zero cross-plugin or plugin->kernel imports across all built-in plugins", () => {
     const pluginsDir = path.resolve(import.meta.dirname, "../plugins");
     const files: string[] = [];
     const walk = (d: string) => {
@@ -179,6 +179,152 @@ export default function (pi: ExtensionAPI) {
         !/from\s+["']\.\.\/[a-z]/.test(content),
         `${file} must not import another plugin directly`,
       );
+    }
+  });
+
+  it("PUT /api/plugins/:id/settings uses scoped reloadPlugin and in-place onSettingsChange without disposing unrelated active plugins", async () => {
+    process.env.PAPERPI_STATE_DIR = await makeTempDir("paperpi-state-scoped-");
+    process.env.PI_CODING_AGENT_DIR = await makeTempDir("paperpi-agent-scoped-");
+    const logDir = await makeTempDir("paperpi-scoped-log-");
+    const ws = await makeTempDir("paperpi-ws-scoped-");
+    await fsp.mkdir(path.join(ws, ".paperpi", "plugins"), { recursive: true });
+
+    const statsPath = path.join(logDir, "lifecycle.json");
+    await fsp.writeFile(
+      statsPath,
+      JSON.stringify({
+        unrelatedActivate: 0,
+        unrelatedDispose: 0,
+        watcherActivate: 0,
+        watcherDispose: 0,
+        lastWatcherPatch: null,
+        lastWatcherFull: null,
+        targetActivate: 0,
+        depActivate: 0,
+      }),
+      "utf8",
+    );
+
+    const helperLib = `
+      import fs from "node:fs";
+      export function bump(key, extra) {
+        const cur = JSON.parse(fs.readFileSync(${JSON.stringify(statsPath)}, "utf8"));
+        cur[key] = (cur[key] || 0) + 1;
+        if (extra) Object.assign(cur, extra);
+        fs.writeFileSync(${JSON.stringify(statsPath)}, JSON.stringify(cur), "utf8");
+      }
+    `;
+
+    await fsp.writeFile(
+      path.join(ws, ".paperpi", "plugins", "unrelated-stay.ts"),
+      `import { definePaperPiSurface } from "paperpi/sdk";
+      ${helperLib}
+      export const paperpi = definePaperPiSurface({
+        manifest: { id: "unrelated-stay", name: "Unrelated Stay", version: "0.1.0", description: "Must stay alive." },
+        setup(api) {
+          bump("unrelatedActivate");
+          api.onDispose(() => bump("unrelatedDispose"));
+        },
+      });`,
+      "utf8",
+    );
+
+    await fsp.writeFile(
+      path.join(ws, ".paperpi", "plugins", "live-watcher.ts"),
+      `import { definePaperPiSurface } from "paperpi/sdk";
+      ${helperLib}
+      export const paperpi = definePaperPiSurface({
+        manifest: { id: "live-watcher", name: "Live Watcher", version: "0.1.0", description: "In-place settings update." },
+        setup(api) {
+          bump("watcherActivate");
+          api.onSettingsChange((patch, full) => {
+            bump("watcherPatchCount", { lastWatcherPatch: patch, lastWatcherFull: full });
+          });
+          api.onDispose(() => bump("watcherDispose"));
+        },
+      });`,
+      "utf8",
+    );
+
+    await fsp.writeFile(
+      path.join(ws, ".paperpi", "plugins", "alpha-target.ts"),
+      `import { definePaperPiSurface } from "paperpi/sdk";
+      ${helperLib}
+      export const paperpi = definePaperPiSurface({
+        manifest: { id: "alpha-target", name: "Alpha Target", version: "0.1.0", description: "Target without onSettingsChange." },
+        setup(api, ctx) {
+          bump("targetActivate");
+          api.registerRoute("GET", "/info", () => ({
+            greeting: ctx.getPluginSettings().greeting || "default",
+          }));
+        },
+      });`,
+      "utf8",
+    );
+
+    await fsp.writeFile(
+      path.join(ws, ".paperpi", "plugins", "alpha-dep.ts"),
+      `import { definePaperPiSurface } from "paperpi/sdk";
+      ${helperLib}
+      export const paperpi = definePaperPiSurface({
+        manifest: { id: "alpha-dep", name: "Alpha Dep", version: "0.1.0", description: "Hard depends on alpha-target." },
+        requires: ["alpha-target"],
+        setup(api, ctx) {
+          bump("depActivate");
+          api.registerRoute("GET", "/status", () => ({ alive: true, ws: ctx.workspaceRoot }));
+        },
+      });`,
+      "utf8",
+    );
+
+    const repoRoot = path.resolve(import.meta.dirname, "..");
+    const kernel = await createPaperPiApp({ repoRoot, workspaceRoot: ws, watch: false });
+
+    try {
+      let stats = JSON.parse(await fsp.readFile(statsPath, "utf8")) as Record<string, unknown>;
+      assert.equal(stats.unrelatedActivate, 1);
+      assert.equal(stats.unrelatedDispose, 0);
+      assert.equal(stats.watcherActivate, 1);
+      assert.equal(stats.watcherDispose, 0);
+      assert.equal(stats.targetActivate, 1);
+      assert.equal(stats.depActivate, 1);
+
+      // 1. Update alpha-target (no onSettingsChange) -> reloads alpha-target & hard dependent alpha-dep ONLY
+      const resTarget = await kernel.app.request("/api/plugins/alpha-target/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ greeting: "hello-scoped" }),
+      });
+      assert.equal(resTarget.status, 200);
+
+      const targetInfo = (await (await kernel.app.request("/api/p/alpha-target/info")).json()) as {
+        greeting: string;
+      };
+      assert.equal(targetInfo.greeting, "hello-scoped");
+      assert.equal((await kernel.app.request("/api/p/alpha-dep/status")).status, 200);
+
+      stats = JSON.parse(await fsp.readFile(statsPath, "utf8")) as Record<string, unknown>;
+      assert.equal(stats.targetActivate, 2);
+      assert.equal(stats.depActivate, 2);
+      assert.equal(stats.unrelatedDispose, 0, "unrelated plugin must NOT be disposed");
+      assert.equal(stats.watcherDispose, 0, "other plugins must NOT be disposed");
+
+      // 2. Update live-watcher -> invokes onSettingsChange in-place without disposing
+      const resWatch = await kernel.app.request("/api/plugins/live-watcher/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ threshold: 42 }),
+      });
+      assert.equal(resWatch.status, 200);
+
+      stats = JSON.parse(await fsp.readFile(statsPath, "utf8")) as Record<string, unknown>;
+      assert.equal(stats.watcherActivate, 1, "onSettingsChange plugin must NOT re-activate");
+      assert.equal(stats.watcherDispose, 0, "onSettingsChange plugin must NOT dispose");
+      assert.equal(stats.unrelatedDispose, 0);
+      assert.deepEqual(stats.lastWatcherPatch, { threshold: 42 });
+      assert.equal((stats.lastWatcherFull as { threshold?: number })?.threshold, 42);
+    } finally {
+      await kernel.shutdown();
     }
   });
 });

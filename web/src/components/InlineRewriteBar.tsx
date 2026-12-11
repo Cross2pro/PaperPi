@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Command, RotateCcw, Sparkles, X } from "lucide-react";
 import { consumeSSE } from "../api/client";
 import { useI18n } from "../i18n/I18nContext";
+import { useLayout } from "../layout/LayoutContext";
 import type { ActiveSelection, DiffOp, RewriteBadge, SkillItem } from "../types";
 
 interface InlineRewriteBarProps {
@@ -20,6 +21,7 @@ export function InlineRewriteBar({
   onOpenModelsSettings,
 }: InlineRewriteBarProps) {
   const { t, tx } = useI18n();
+  const { isMobile } = useLayout();
   const enabledSkills = skills.filter((s) => s.enabled && s.scope !== "read");
   const [instruction, setInstruction] = useState(() =>
     t("rewrite.defaultInstruction"),
@@ -114,10 +116,16 @@ export function InlineRewriteBar({
   };
 
   return (
-    <div className="mx-4 my-2 rounded-lg border border-[#D6D3CC] bg-white shadow-sm overflow-hidden">
+    <div
+      className={
+        isMobile
+          ? "mt-2.5 rounded-xl border border-[#E7E5E0] bg-white shadow-[0_2px_8px_rgba(26,26,26,0.05)] overflow-hidden shrink-0"
+          : "mx-4 my-2 rounded-lg border border-[#D6D3CC] bg-white shadow-sm overflow-hidden"
+      }
+    >
       {/* Diff Preview Area */}
       {(streaming || rewrittenText !== null) && (
-        <div className="px-3.5 py-2.5 border-b border-[#E7E5E0] bg-[#FAF9F7] font-mono-code text-[12.5px] leading-[1.6] max-h-52 overflow-y-auto whitespace-pre-wrap select-text">
+        <div className="px-3.5 py-2.5 border-b border-[#E7E5E0] bg-[#FAF9F7] font-mono-code text-[12px] leading-[1.6] max-h-48 overflow-y-auto whitespace-pre-wrap select-text">
           {streaming && rewrittenText === null ? (
             <span className="text-[#1A1A1A]">{streamedText || t("rewrite.thinking")}</span>
           ) : (
@@ -151,14 +159,16 @@ export function InlineRewriteBar({
       {/* Selected lines summary when awaiting instruction */}
       {!streaming && rewrittenText === null && (
         <div className="px-3.5 py-1.5 border-b border-[#E7E5E0] bg-[#FAF9F7] flex items-center justify-between text-[11px] text-[#6B6862]">
-          <span>
+          <span className="truncate">
             {t("rewrite.selected")}{" "}
             <span className="font-mono-code text-[#1A1A1A]">
               {selection.file}:{selection.startLine}–{selection.endLine}
             </span>{" "}
             {t("rewrite.charsCount", { count: selection.selectedText.length })}
           </span>
-          <span className="font-mono-code">{t("rewrite.escToClose")}</span>
+          {!isMobile && (
+            <span className="font-mono-code shrink-0">{t("rewrite.escToClose")}</span>
+          )}
         </div>
       )}
 
@@ -172,10 +182,16 @@ export function InlineRewriteBar({
             void runRewrite();
           }
         }}
-        className="p-2.5 flex flex-col gap-2"
+        className={isMobile ? "p-3 flex flex-col gap-2.5" : "p-2.5 flex flex-col gap-2"}
       >
-        <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#F3F1EC] border border-[#E7E5E0] text-[11px] font-mono-code text-[#6B6862] shrink-0">
+        <div
+          className={
+            isMobile
+              ? "flex items-center gap-2 pb-2 border-b border-[#E7E5E0]"
+              : "flex items-center gap-2"
+          }
+        >
+          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#F3F1EC] border border-[#E7E5E0] text-[10.5px] font-mono-code text-[#6B6862] shrink-0">
             <Command className="w-3 h-3" />K
           </span>
           <input
@@ -189,21 +205,23 @@ export function InlineRewriteBar({
               }
             }}
             placeholder={t("rewrite.placeholder")}
-            className="flex-1 text-[13px] text-[#1A1A1A] bg-transparent border-0 outline-none focus:ring-0 placeholder:text-[#9A968E]"
+            className="flex-1 min-w-0 text-[12.5px] text-[#1A1A1A] bg-transparent border-0 outline-none focus:ring-0 placeholder:text-[#9A968E]"
           />
-          <select
-            value={skillId}
-            onChange={(e) => setSkillId(e.target.value)}
-            title={t("rewrite.skillTitle")}
-            className="text-[11px] font-medium px-2 py-1 rounded border border-[#E7E5E0] bg-[#F9F8F6] text-[#1A1A1A] outline-none cursor-pointer"
-          >
-            <option value="">{t("rewrite.noSkill")}</option>
-            {enabledSkills.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
+          {!isMobile && (
+            <select
+              value={skillId}
+              onChange={(e) => setSkillId(e.target.value)}
+              title={t("rewrite.skillTitle")}
+              className="text-[11px] font-medium px-2 py-1 rounded border border-[#E7E5E0] bg-[#F9F8F6] text-[#1A1A1A] outline-none cursor-pointer"
+            >
+              <option value="">{t("rewrite.noSkill")}</option>
+              {enabledSkills.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
         {/* Error banner */}
@@ -222,9 +240,30 @@ export function InlineRewriteBar({
           </div>
         )}
 
-        {/* Footer: Plugin badges + Action buttons */}
-        <div className="flex items-center justify-between gap-2 pt-0.5">
+        {/* Footer: Skill pill (mobile) + Plugin badges + Action buttons */}
+        <div
+          className={
+            isMobile
+              ? "flex flex-col gap-2.5"
+              : "flex items-center justify-between gap-2 pt-0.5"
+          }
+        >
           <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+            {isMobile && (
+              <select
+                value={skillId}
+                onChange={(e) => setSkillId(e.target.value)}
+                title={t("rewrite.skillTitle")}
+                className="text-[11px] font-medium px-2.5 py-0.5 rounded-full border border-[#D4DFEE] bg-[#EEF3F9] text-[#2B4C7E] outline-none cursor-pointer max-w-[160px]"
+              >
+                <option value="">{t("rewrite.noSkill")}</option>
+                {enabledSkills.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            )}
             {badges.map((b, i) => (
               <span
                 key={`${b.pluginId}-${i}`}
@@ -249,12 +288,18 @@ export function InlineRewriteBar({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div
+            className={
+              isMobile
+                ? "flex items-center justify-end gap-2"
+                : "flex items-center gap-1.5 shrink-0"
+            }
+          >
             <button
               type="button"
               onClick={() => void runRewrite()}
               disabled={streaming}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#E7E5E0] bg-white hover:bg-[#F3F1EC] text-[12px] text-[#1A1A1A] disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#E7E5E0] bg-[#F9F8F6] hover:bg-[#F3F1EC] text-[12px] font-medium text-[#1A1A1A] disabled:opacity-50 cursor-pointer"
             >
               {rewrittenText !== null ? (
                 <>
@@ -275,7 +320,9 @@ export function InlineRewriteBar({
                 abortRef.current?.abort();
                 onClose();
               }}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#E7E5E0] bg-white hover:bg-[#F3F1EC] text-[12px] text-[#6B6862] cursor-pointer"
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#E7E5E0] bg-white hover:bg-[#FDECEC] text-[12px] font-medium cursor-pointer ${
+                isMobile ? "text-[#B42318]" : "text-[#6B6862]"
+              }`}
             >
               <X className="w-3 h-3" />
               {t("rewrite.reject")}
@@ -284,7 +331,7 @@ export function InlineRewriteBar({
             {rewrittenText !== null && (
               <button
                 type="submit"
-                className="inline-flex items-center gap-1 px-3 py-1 rounded bg-[#2B4C7E] hover:bg-[#223D66] text-[12px] font-medium text-white cursor-pointer"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-[#2B4C7E] hover:bg-[#223D66] text-[12px] font-medium text-white cursor-pointer"
               >
                 <Check className="w-3.5 h-3.5" />
                 {t("rewrite.accept")}

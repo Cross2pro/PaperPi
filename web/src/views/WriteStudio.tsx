@@ -13,6 +13,7 @@ import {
   FolderOpen,
   ListTree,
   Sparkles,
+  X,
 } from "lucide-react";
 import {
   locatePdfTextInLatex,
@@ -20,6 +21,7 @@ import {
 } from "../../../sdk/latex-semantics";
 import { api } from "../api/client";
 import { useI18n } from "../i18n/I18nContext";
+import { useLayout } from "../layout/LayoutContext";
 import type {
   BlockHandoffPayload,
   CompileResult,
@@ -64,6 +66,7 @@ interface WriteStudioProps {
   } | null;
   previewElementActions?: PreviewElementActionContribution[];
   onOpenPiDrawer?: () => void;
+  onClosePiDrawer?: () => void;
   onOpenBlockHandoff?: (payload: BlockHandoffPayload) => void;
   onSelectMainFile: (mainFile: string) => Promise<void>;
   onOpenReadPdf?: (filename: string) => void;
@@ -98,6 +101,7 @@ export function WriteStudio({
   requestedFile,
   previewElementActions = [],
   onOpenPiDrawer,
+  onClosePiDrawer,
   onOpenBlockHandoff,
   onSelectMainFile,
   onOpenReadPdf,
@@ -107,6 +111,9 @@ export function WriteStudio({
   onOpenLoginModal,
 }: WriteStudioProps) {
   const { t, tx } = useI18n();
+  const { isMobile } = useLayout();
+  const [mobileSubView, setMobileSubView] = useState<"editor" | "preview">("editor");
+  const [mobileFileDrawerOpen, setMobileFileDrawerOpen] = useState(false);
   const [activeFile, setActiveFile] = useState(defaultOpenFile || "main.tex");
   const [activeImage, setActiveImage] = useState<string | null>(null);
   const [previewPdfOverride, setPreviewPdfOverride] = useState<string | null>(null);
@@ -182,6 +189,7 @@ export function WriteStudio({
     const seq = ++openSeqRef.current;
     if (PDF_RE.test(relPath)) {
       setPreviewPdfOverride(relPath);
+      if (isMobile) setMobileSubView("preview");
       return;
     }
     if (IMAGE_RE.test(relPath)) {
@@ -903,6 +911,444 @@ export function WriteStudio({
       ? `/api/p/tectonic-compiler/pdf?file=${encodeURIComponent(activeMainFile)}`
       : null;
 
+  const handleFixWithPi = () => {
+    if (!lastCompile) return;
+    setQueuedPiFix({
+      nonce: Date.now(),
+      prompt: t("write.fixPrompt", {
+        details: (errorDiagnostics.length
+          ? errorDiagnostics
+          : lastCompile.diagnostics
+        )
+          .map((d) => `- ${d.file}:${d.line}: ${d.message}`)
+          .join("\n"),
+      }),
+    });
+    onOpenPiDrawer?.();
+  };
+
+  const handlePiInsertIntoFile = async (targetFile: string, snippet: string) => {
+    const existing = await api.getFile(targetFile).catch(() => ({ content: "" }));
+    const next = existing.content.trimEnd()
+      ? `${existing.content.trimEnd()}\n\n${snippet}\n`
+      : `${snippet}\n`;
+    await api.saveFile(targetFile, next);
+    await openFile(targetFile);
+  };
+
+  const handlePiWorkspaceMutated = () => {
+    void onRefreshTree();
+    void api.getCompileStatus().then((st) => {
+      if (st.lastCompile) onCompileDone(st.lastCompile);
+    });
+  };
+
+  const handleSelectElement = (el: SemanticElement | null) => {
+    setSelectedElementId(el ? el.id : null);
+    if (el) setSynctexMatch(null);
+  };
+
+  const handleActivateElementWithSwitch = (el: SemanticElement) => {
+    void handleActivateElement(el);
+    if (isMobile) setMobileSubView("editor");
+  };
+
+  const handleInverseSyncWithSwitch = (page: number, xPt: number, yPt: number) => {
+    void handleInverseSync(page, xPt, yPt);
+    if (isMobile) setMobileSubView("editor");
+  };
+
+  if (isMobile) {
+    return (
+      <div className="flex-1 flex flex-col min-h-0 w-full overflow-hidden bg-[#F9F8F6] relative">
+        {/* Stitch 04 Mobile Segmented Control: Editor | PDF Preview */}
+        <div className="px-3 pt-2.5 pb-1.5 bg-[#F9F8F6] shrink-0">
+          <div className="grid grid-cols-2 p-0.5 rounded-lg bg-[#F3F1EC] border border-[#E7E5E0]">
+            <button
+              type="button"
+              onClick={() => setMobileSubView("editor")}
+              className={`py-1.5 text-[12px] rounded-md transition-all cursor-pointer ${
+                mobileSubView === "editor"
+                  ? "bg-white text-[#1A1A1A] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
+                  : "text-[#6B6862] font-medium hover:text-[#1A1A1A]"
+              }`}
+            >
+              {t("mobile.tab.editor")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileSubView("preview")}
+              className={`py-1.5 text-[12px] rounded-md transition-all cursor-pointer ${
+                mobileSubView === "preview"
+                  ? "bg-white text-[#1A1A1A] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
+                  : "text-[#6B6862] font-medium hover:text-[#1A1A1A]"
+              }`}
+            >
+              {t("mobile.tab.pdfPreview")}
+            </button>
+          </div>
+        </div>
+
+        {/* Mobile Sub-view 1: Editor */}
+        {mobileSubView === "editor" && (
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            {activeImage ? (
+              <div className="flex-1 min-h-0 flex flex-col px-3 pb-3">
+                <div className="py-1.5 flex items-center justify-between text-[11.5px]">
+                  <span className="font-mono-code text-[#1A1A1A] truncate">
+                    {activeImage}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveImage(null)}
+                    className="px-2 py-0.5 rounded border border-[#D6D3CC] bg-white text-[11px] text-[#1A1A1A] cursor-pointer shrink-0"
+                  >
+                    ← {activeFileBasename}
+                  </button>
+                </div>
+                <div className="flex-1 min-h-0 overflow-auto rounded-lg border border-[#E7E5E0] bg-[#EFECE6] p-3 flex items-center justify-center">
+                  <img
+                    src={`/api/raw?path=${encodeURIComponent(activeImage)}`}
+                    alt={activeImage}
+                    className="max-w-full max-h-full bg-white border border-[#DFDCD5] rounded"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="flex-1 min-h-0">
+                <LatexEditor
+                  filePath={activeFile}
+                  content={content}
+                  dirty={dirty}
+                  skills={skills}
+                  jumpTo={jumpTo}
+                  onChange={setContent}
+                  onSave={handleSave}
+                  onCursorLineChange={handleCursorLineChange}
+                  onOpenModelsSettings={onOpenModelsSettings}
+                  onOpenFileDrawer={() => setMobileFileDrawerOpen(true)}
+                />
+              </div>
+            )}
+
+            {lastCompile && !lastCompile.ok && showDiagnostics && (
+              <div className="mx-3 mb-2.5 rounded-lg border border-[#F5C2C0] bg-[#FDF9F8] px-3 py-2 max-h-36 overflow-y-auto shrink-0">
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#B42318]">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {(errorDiagnostics.length || 1) === 1
+                        ? t("write.compileFailedOne", {
+                            count: errorDiagnostics.length || 1,
+                          })
+                        : t("write.compileFailedMany", {
+                            count: errorDiagnostics.length || 1,
+                          })}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleFixWithPi}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#2B4C7E] text-white text-[10.5px] font-medium cursor-pointer"
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      {t("write.fixWithPi")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowDiagnostics(false)}
+                      className="text-[10.5px] text-[#6B6862] cursor-pointer"
+                    >
+                      {t("write.dismiss")}
+                    </button>
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  {(errorDiagnostics.length > 0
+                    ? errorDiagnostics
+                    : lastCompile.diagnostics
+                  ).map((d, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => void openFile(d.file, d.line)}
+                      className="w-full text-left font-mono-code text-[10.5px] text-[#1A1A1A] hover:underline block cursor-pointer"
+                    >
+                      <span className="text-[#B42318]">
+                        {d.file}:{d.line}
+                      </span>{" "}
+                      {d.message}
+                    </button>
+                  ))}
+                  {lastCompile.diagnostics.length === 0 && (
+                    <pre className="font-mono-code text-[10.5px] text-[#6B6862] whitespace-pre-wrap">
+                      {lastCompile.rawLog.slice(-600)}
+                    </pre>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Mobile Sub-view 2: PDF Preview */}
+        {mobileSubView === "preview" && (
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            <div className="px-3.5 py-1.5 flex items-center justify-between gap-2 text-[11px] text-[#6B6862] shrink-0">
+              <span className="font-mono-code truncate">
+                {previewPdfOverride || `${activeMainFile.replace(/\.tex$/i, "")}.pdf`}
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                {previewPdfOverride && (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewPdfOverride(null)}
+                    className="text-[#6B6862] hover:text-[#1A1A1A] cursor-pointer"
+                  >
+                    ↺ {activeMainFile}
+                  </button>
+                )}
+                {onOpenReadPdf && pdfReady && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenReadPdf(
+                        previewPdfOverride ||
+                          `${activeMainFile.replace(/\.tex$/i, "")}.pdf`,
+                      )
+                    }
+                    className="inline-flex items-center gap-1 font-medium text-[#2B4C7E] cursor-pointer"
+                  >
+                    <BookOpen className="w-3 h-3" />
+                    {t("write.openInRead")}
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="flex-1 min-h-0 relative px-2 pb-2">
+              <div className="h-full w-full rounded-lg border border-[#E7E5E0] overflow-hidden relative">
+                {actionNotice && (
+                  <div
+                    className={`absolute top-2.5 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-full border text-[11px] shadow-sm pointer-events-none ${
+                      actionNotice.isError
+                        ? "bg-[#FEF2F2] border-[#FECACA] text-[#B42318]"
+                        : "bg-white border-[#DFDDD6] text-[#1A1A1A]"
+                    }`}
+                  >
+                    {actionNotice.message}
+                  </div>
+                )}
+                <PdfViewer
+                  mode="preview"
+                  pdfUrl={effectivePdfUrl}
+                  reloadToken={pdfReloadToken}
+                  emptyLabel={t("write.pdfEmpty")}
+                  synctexHighlight={
+                    !previewPdfOverride && synctexEnabled ? synctexMatch : null
+                  }
+                  semanticElements={
+                    !previewPdfOverride && synctexEnabled ? semanticElements : []
+                  }
+                  selectedElementId={
+                    !previewPdfOverride && synctexEnabled ? selectedElementId : null
+                  }
+                  previewActions={
+                    !previewPdfOverride && synctexEnabled
+                      ? previewElementActions
+                      : []
+                  }
+                  busyPreviewActionId={busyPreviewActionId}
+                  onSelectElement={handleSelectElement}
+                  onActivateElement={handleActivateElementWithSwitch}
+                  onPreviewAction={handlePreviewAction}
+                  onPreviewTextAction={handlePreviewTextAction}
+                  onInverseSync={
+                    previewPdfOverride ? undefined : handleInverseSyncWithSwitch
+                  }
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Mobile Slide-Over File & Outline Drawer */}
+        {mobileFileDrawerOpen && (
+          <div className="fixed inset-0 z-50 flex">
+            <div
+              className="absolute inset-0 bg-[#1A1A1A]/25 backdrop-blur-[1px]"
+              onClick={() => setMobileFileDrawerOpen(false)}
+            />
+            <aside className="relative w-72 max-w-[84vw] h-full bg-[#F3F1EC] shadow-xl flex flex-col min-h-0 overflow-hidden select-none">
+              <div className="px-3.5 py-2.5 border-b border-[#E7E5E0] flex items-center justify-between gap-2 bg-[#F9F8F6]">
+                <div className="min-w-0">
+                  <div className="text-[13px] font-semibold text-[#1A1A1A]">
+                    {t("write.manuscript")}
+                  </div>
+                  <div className="text-[10.5px] font-mono-code text-[#6B6862] truncate">
+                    {activeMainFile}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setNewFileOpen((v) => !v)}
+                    title={t("write.newFileTitle")}
+                    className="p-1.5 rounded hover:bg-[#EAE7E0] text-[#6B6862] cursor-pointer"
+                  >
+                    <FilePlus className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMobileFileDrawerOpen(false)}
+                    aria-label={t("mobile.close")}
+                    className="p-1.5 rounded hover:bg-[#EAE7E0] text-[#6B6862] cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {newFileOpen && (
+                <form
+                  onSubmit={(e) => void handleCreateFile(e)}
+                  className="p-2.5 border-b border-[#E7E5E0] bg-white"
+                >
+                  <input
+                    autoFocus
+                    value={newFileName}
+                    onChange={(e) => setNewFileName(e.target.value)}
+                    placeholder={t("write.newFilePlaceholder")}
+                    className="w-full px-2.5 py-1.5 rounded border border-[#D6D3CC] bg-white font-mono-code text-[11.5px] outline-none focus:border-[#2B4C7E]"
+                  />
+                </form>
+              )}
+
+              <div
+                className="flex-1 min-h-0 overflow-y-auto p-2 space-y-0.5"
+                onClick={(e) => {
+                  if ((e.target as HTMLElement).closest("button")) {
+                    // Close drawer after tapping a leaf file
+                    const btn = (e.target as HTMLElement).closest("button");
+                    if (btn && !btn.querySelector("svg.lucide-folder, svg.lucide-folder-open")) {
+                      setMobileFileDrawerOpen(false);
+                    }
+                  }
+                }}
+              >
+                {renderTreeNodes(tree)}
+              </div>
+
+              <div className="border-t border-[#E7E5E0] max-h-[38%] flex flex-col min-h-0 bg-[#F9F8F6]/70">
+                <div className="px-3 py-1.5 border-b border-[#E7E5E0] flex items-center justify-between text-[11px] font-semibold text-[#6B6862]">
+                  <span className="inline-flex items-center gap-1.5 truncate">
+                    <ListTree className="w-3.5 h-3.5" />
+                    {t("write.outline")}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOutlineScope((s) => (s === "file" ? "project" : "file"))
+                    }
+                    className="px-1.5 py-0.5 rounded border border-[#D6D3CC] bg-white text-[10px] text-[#6B6862] cursor-pointer"
+                  >
+                    {outlineScope === "file"
+                      ? t("write.outlineScopeFile")
+                      : t("write.outlineScopeProject")}
+                  </button>
+                </div>
+                <div className="flex-1 min-h-0 overflow-y-auto p-1.5 space-y-0.5">
+                  {visibleOutline.map((item, idx) => (
+                    <button
+                      key={`mob-${item.file}:${item.line}:${idx}`}
+                      type="button"
+                      onClick={() => {
+                        setMobileFileDrawerOpen(false);
+                        setMobileSubView("editor");
+                        if (item.kind === "input" && item.targetFile) {
+                          void openFile(item.targetFile);
+                          return;
+                        }
+                        if (item.file === activeFile) {
+                          setActiveImage(null);
+                          setJumpTo({
+                            file: activeFile,
+                            line: item.line,
+                            nonce: Date.now(),
+                          });
+                          handleCursorLineChange(item.line);
+                        } else {
+                          void openFile(item.file, item.line);
+                        }
+                      }}
+                      style={{ paddingLeft: `${8 + Math.min(item.level, 3) * 10}px` }}
+                      className="w-full flex items-center justify-between gap-2 pr-2 py-1.5 rounded text-left text-[11.5px] text-[#4D4B46] hover:bg-[#E8E5DE] cursor-pointer"
+                    >
+                      <span className="truncate">{item.title}</span>
+                      <span className="font-mono-code text-[10px] text-[#8A867E] shrink-0">
+                        L{item.line}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </aside>
+          </div>
+        )}
+
+        {/* Mobile Pi Agent Slide-Over Drawer */}
+        {(showPiDrawer || queuedPiFix) && (
+          <div className="fixed inset-0 z-50 flex flex-col justify-end">
+            <div
+              className="absolute inset-0 bg-[#1A1A1A]/30 backdrop-blur-[1px]"
+              onClick={() => {
+                setQueuedPiFix(null);
+                onClosePiDrawer?.();
+              }}
+            />
+            <div className="relative w-full h-[84dvh] bg-white rounded-t-2xl shadow-2xl border-t border-[#E7E5E0] flex flex-col overflow-hidden">
+              <div className="px-3.5 py-2 border-b border-[#E7E5E0] bg-[#FAF9F7] flex items-center justify-between shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-2 h-2 rounded-full bg-[#166534] shrink-0" />
+                  <span className="text-[12.5px] font-semibold text-[#1A1A1A] truncate">
+                    {t("mobile.piAssistant")} · @{activeFileBasename}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQueuedPiFix(null);
+                    onClosePiDrawer?.();
+                  }}
+                  aria-label={t("mobile.close")}
+                  className="p-1 rounded hover:bg-[#EAE7E0] text-[#6B6862] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="flex-1 min-h-0 flex flex-col">
+                <PiAgentPanel
+                  mode="write"
+                  skills={skills}
+                  commands={commands}
+                  piStatus={piStatus}
+                  activeContextLabel={`@${activeFile}`}
+                  activeContextFiles={[activeFile, "references.bib"]}
+                  activeTexFile={activeFile}
+                  queuedAsk={queuedPiFix}
+                  onInsertIntoFile={handlePiInsertIntoFile}
+                  onOpenModelsSettings={onOpenModelsSettings}
+                  onOpenLoginModal={onOpenLoginModal}
+                  onWorkspaceMutated={handlePiWorkspaceMutated}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="flex-1 flex min-h-0 w-full overflow-hidden">
       {/* 1. Left Resizable Rail (File Tree + Single-File Live Outline) */}
@@ -1141,19 +1587,7 @@ export function WriteStudio({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() =>
-                    setQueuedPiFix({
-                      nonce: Date.now(),
-                      prompt: t("write.fixPrompt", {
-                        details: (errorDiagnostics.length
-                          ? errorDiagnostics
-                          : lastCompile.diagnostics
-                        )
-                          .map((d) => `- ${d.file}:${d.line}: ${d.message}`)
-                          .join("\n"),
-                      }),
-                    })
-                  }
+                  onClick={handleFixWithPi}
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#2B4C7E] text-white text-[11px] font-medium hover:bg-[#223D66] cursor-pointer"
                 >
                   <Sparkles className="w-3 h-3" />
@@ -1263,14 +1697,13 @@ export function WriteStudio({
                 selectedElementId={!previewPdfOverride && synctexEnabled ? selectedElementId : null}
                 previewActions={!previewPdfOverride && synctexEnabled ? previewElementActions : []}
                 busyPreviewActionId={busyPreviewActionId}
-                onSelectElement={(el) => {
-                  setSelectedElementId(el ? el.id : null);
-                  if (el) setSynctexMatch(null);
-                }}
-                onActivateElement={(el) => void handleActivateElement(el)}
+                onSelectElement={handleSelectElement}
+                onActivateElement={handleActivateElementWithSwitch}
                 onPreviewAction={handlePreviewAction}
                 onPreviewTextAction={handlePreviewTextAction}
-                onInverseSync={previewPdfOverride ? undefined : handleInverseSync}
+                onInverseSync={
+                  previewPdfOverride ? undefined : handleInverseSyncWithSwitch
+                }
               />
             </div>
           </div>
@@ -1296,22 +1729,10 @@ export function WriteStudio({
               activeContextFiles={[activeFile, "references.bib"]}
               activeTexFile={activeFile}
               queuedAsk={queuedPiFix}
-              onInsertIntoFile={async (targetFile, snippet) => {
-                const existing = await api.getFile(targetFile).catch(() => ({ content: "" }));
-                const next = existing.content.trimEnd()
-                  ? `${existing.content.trimEnd()}\n\n${snippet}\n`
-                  : `${snippet}\n`;
-                await api.saveFile(targetFile, next);
-                await openFile(targetFile);
-              }}
+              onInsertIntoFile={handlePiInsertIntoFile}
               onOpenModelsSettings={onOpenModelsSettings}
               onOpenLoginModal={onOpenLoginModal}
-              onWorkspaceMutated={() => {
-                void onRefreshTree();
-                void api.getCompileStatus().then((st) => {
-                  if (st.lastCompile) onCompileDone(st.lastCompile);
-                });
-              }}
+              onWorkspaceMutated={handlePiWorkspaceMutated}
             />
           </div>
         </>

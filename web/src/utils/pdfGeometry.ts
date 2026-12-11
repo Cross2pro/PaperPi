@@ -252,22 +252,28 @@ export function refinePageElementsWithInk(
     if (!bbox) return el;
 
     if (el.kind === "figure" && ink.graphics.length > 0) {
-      const matched = ink.graphics.filter((g) => {
+      const sameColumnGraphics = ink.graphics.filter((g) => {
         const overlapX = horizOverlap(g, bbox);
         const minW = Math.min(g.widthPt, bbox.widthPt);
-        const sameColumn =
+        return (
           overlapX >= minW * 0.25 ||
           (g.xPt >= bbox.xPt - 24 &&
-            g.xPt + g.widthPt <= bbox.xPt + bbox.widthPt + 24);
-        if (!sameColumn) return false;
-        const gapY =
-          g.yPt + g.heightPt < bbox.yPt
-            ? bbox.yPt - (g.yPt + g.heightPt)
-            : g.yPt > bbox.yPt + bbox.heightPt
-              ? g.yPt - (bbox.yPt + bbox.heightPt)
-              : 0;
-        return gapY <= 48;
+            g.xPt + g.widthPt <= bbox.xPt + bbox.widthPt + 24)
+        );
       });
+
+      const gapYOf = (g: PdfRectPt): number =>
+        g.yPt + g.heightPt < bbox.yPt
+          ? bbox.yPt - (g.yPt + g.heightPt)
+          : g.yPt > bbox.yPt + bbox.heightPt
+            ? g.yPt - (bbox.yPt + bbox.heightPt)
+            : 0;
+
+      const tightMatched = sameColumnGraphics.filter((g) => gapYOf(g) <= 12);
+      const matched =
+        tightMatched.length > 0
+          ? tightMatched
+          : sameColumnGraphics.filter((g) => gapYOf(g) <= 48);
 
       if (matched.length === 0) return el;
 

@@ -84,11 +84,6 @@ export const paperpi = definePaperPiSurface({
   enhances: "tectonic-compiler",
 
   setup(api, ctx) {
-    api.defineSlot("audit.checks", {
-      description:
-        "Additional manuscript audit rules executed alongside Citation Guard",
-    });
-
     const runUnifiedAudit = async (workspaceRoot: string) => {
       if (!workspaceRoot) {
         return {

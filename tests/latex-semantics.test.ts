@@ -271,4 +271,75 @@ describe("Isomorphic LaTeX Semantic Parser & Drift Relocator", () => {
     );
     assert.equal(missed, null);
   });
+
+  it("parses ICCV/CVPR twocolumn teaser blocks with captionof{figure}, skips wrapper directives, and locates text inside captionof", () => {
+    const tex = [
+      "\\documentclass[10pt,twocolumn]{article}",
+      "\\title{Partition Mass Conservation}",
+      "\\begin{document}",
+      "\\twocolumn[{",
+      "\\renewcommand\\twocolumn[1][]{#1}%",
+      "\\maketitle",
+      "\\begin{center}",
+      "  \\centering",
+      "  \\captionsetup{hypcap=false}",
+      "  \\includegraphics[width=\\textwidth]{figures/fig0_iccv_teaser.pdf}",
+      "  \\captionof{figure}{\\textbf{ACQ (Asymmetric Cumulant Quadrature)} beats CompKV by $7.2\\text{--}17.1\\%$ ($p<10^{-4}$).}",
+      "  \\label{fig:teaser}",
+      "\\end{center}",
+      "}]",
+      "",
+      "\\begin{center}",
+      "Plain centered epigraph text remains a paragraph.",
+      "\\end{center}",
+      "",
+      "\\begin{center}",
+      "\\captionof{table}{Centered summary table.}",
+      "\\begin{tabular}{lr}",
+      "A & 1 \\\\",
+      "\\end{tabular}",
+      "\\end{center}",
+      "",
+      "\\begin{abstract}",
+      "Caching KV states enables bounded memory.",
+      "\\end{abstract}",
+      "\\end{document}",
+    ].join("\n");
+
+    const blocks = parseLatexSemanticBlocks(tex, "main.tex");
+    assert.deepEqual(
+      blocks.map((b) => [b.kind, b.startLine, b.endLine]),
+      [
+        ["figure", 7, 13],
+        ["paragraph", 17, 17],
+        ["table", 20, 25],
+        ["abstract", 27, 29],
+      ],
+    );
+
+    const teaser = blocks[0];
+    assert.equal(teaser.meta.envName, "center");
+    assert.deepEqual(teaser.meta.graphicsPaths, ["figures/fig0_iccv_teaser.pdf"]);
+    assert.equal(teaser.fingerprint.label, "fig:teaser");
+    assert.ok(teaser.meta.title?.startsWith("ACQ (Asymmetric Cumulant Quadrature)"));
+    assert.equal(teaser.meta.macroWrapperEndLine, 14);
+    assert.equal(teaser.meta.hasPrecedingMaketitle, true);
+
+    const tbl = blocks[2];
+    assert.equal(tbl.meta.title, "Centered summary table.");
+    assert.equal(tbl.meta.hasTabular, true);
+
+    // Selecting text inside \captionof{figure}{...} ignores {figure} and \captionsetup{hypcap=false}
+    const loc = locatePdfTextInLatex(
+      tex,
+      "ACQ (Asymmetric Cumulant Quadrature) beats CompKV",
+      { file: "main.tex", windowStartLine: 7, windowEndLine: 13 },
+    );
+    assert.ok(loc);
+    assert.equal(loc.startLine, 11);
+    assert.equal(loc.endLine, 11);
+    assert.ok(
+      tex.slice(loc.fromOffset, loc.toOffset).includes("Asymmetric Cumulant Quadrature"),
+    );
+  });
 });

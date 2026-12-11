@@ -55,6 +55,7 @@ export interface StatusPillContribution {
   tone: "ok" | "warn" | "error" | "neutral";
   actionRoute?: string;
   clientAction?: "open-theme-picker" | `open-block:${string}`;
+  requiresWorkspace?: boolean;
   tooltip?: string;
 }
 
@@ -242,6 +243,18 @@ export interface ResolvedThemeState {
   applyRoute?: string;
   themesRoute?: string;
   customizeBlockId?: string;
+}
+
+export interface MobileNavItemContribution {
+  id: string;
+  label: string;
+  icon?: string;
+  group: "primary" | "more";
+  targetMode: string;
+  targetHubSection?: string;
+  targetAction?: "open-library" | "open-files" | "open-pi";
+  requiresWorkspace?: boolean;
+  badge?: string;
 }
 
 export interface PluginUIContributions {
@@ -432,6 +445,12 @@ export interface PaperPiPluginAPI {
   ): void;
   updateLocalePacks(packs: LocalePackContribution[]): void;
   updateThemePacks(packs: ThemePackContribution[]): void;
+  onSettingsChange(
+    fn: (
+      patch: Record<string, unknown>,
+      fullSettings: Record<string, unknown>,
+    ) => void | Promise<void>,
+  ): void;
   onDispose(fn: () => void | Promise<void>): void;
 }
 

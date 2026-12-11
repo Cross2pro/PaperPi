@@ -19,6 +19,7 @@ import {
   Wand2,
 } from "lucide-react";
 import { useI18n } from "../i18n/I18nContext";
+import { useLayout } from "../layout/LayoutContext";
 import {
   extractPagePdfInk,
   findElementsOverlappingRects,
@@ -192,6 +193,7 @@ export function PdfViewer({
   onAnnotationAction,
 }: PdfViewerProps) {
   const { t, tx } = useI18n();
+  const { isMobile } = useLayout();
   const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
   const [pages, setPages] = useState<PageMeta[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
@@ -378,12 +380,27 @@ export function PdfViewer({
     setPageInput(String(currentPage));
   }, [currentPage]);
 
-  const computeFitWidthZoom = useCallback((firstPageWidthPt: number): number | null => {
-    const el = containerRef.current;
-    if (!el || el.clientWidth <= 80 || firstPageWidthPt <= 0) return null;
-    const raw = (el.clientWidth - 48) / firstPageWidthPt;
-    return Math.min(2.4, Math.max(0.5, Number(raw.toFixed(2))));
-  }, []);
+  const computeFitWidthZoom = useCallback(
+    (firstPageWidthPt: number): number | null => {
+      const el = containerRef.current;
+      if (!el || el.clientWidth <= 80 || firstPageWidthPt <= 0) return null;
+      const horizontalMargin = isMobile ? 20 : 48;
+      const minZoom = isMobile ? 0.42 : 0.5;
+      const raw = (el.clientWidth - horizontalMargin) / firstPageWidthPt;
+      return Math.min(2.4, Math.max(minZoom, Number(raw.toFixed(2))));
+    },
+    [isMobile],
+  );
+
+  // Re-fit page width smoothly when switching between desktop and mobile layouts
+  useEffect(() => {
+    if (!pages[0]) return;
+    const raf = requestAnimationFrame(() => {
+      const fit = computeFitWidthZoom(pages[0].widthPt);
+      if (fit !== null) setZoom(fit);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [isMobile, pages, computeFitWidthZoom]);
 
   const renderSinglePage = useCallback(
     async (pageNumber: number) => {
@@ -2269,9 +2286,60 @@ export function PdfViewer({
         })}
       </div>
 
-      {/* Minimal Floating Bottom Pill matching Stitch screens */}
+      {/* Minimal Floating Bottom Pill matching Stitch screens (desktop & Stitch 05 mobile) */}
       {pages.length > 0 && (
-        <div className="pointer-events-none absolute bottom-3.5 left-1/2 -translate-x-1/2 z-10">
+        <div
+          className={`pointer-events-none absolute left-1/2 -translate-x-1/2 z-10 ${
+            isMobile ? "bottom-2.5 max-w-[calc(100vw-20px)]" : "bottom-3.5"
+          }`}
+        >
+          {isMobile ? (
+            <div className="pointer-events-auto inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/95 backdrop-blur-sm border border-[#E7E5E0] shadow-sm text-[11px] font-medium text-[#6B6862] whitespace-nowrap">
+              <span className="font-mono-code text-[#1A1A1A]">
+                {t("pdf.pageReader", { current: currentPage, total: pages.length })}
+              </span>
+              <span className="text-[#D6D3CC]">·</span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (pages[0]) {
+                    const fit = computeFitWidthZoom(pages[0].widthPt);
+                    if (fit !== null) setZoom(fit);
+                  }
+                }}
+                className="font-mono-code text-[#6B6862] hover:text-[#1A1A1A] cursor-pointer"
+                title={t("pdf.fitWidth")}
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <span className="text-[#D6D3CC]">·</span>
+              {mode === "preview" ? (
+                <span className="text-[#2B4C7E] font-semibold">
+                  {t("pdf.synctexLabel")}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setReaderTool((cur) =>
+                      cur === "region"
+                        ? "paragraph"
+                        : cur === "paragraph"
+                          ? "highlight"
+                          : "region",
+                    )
+                  }
+                  className="text-[#2B4C7E] font-semibold cursor-pointer active:opacity-75"
+                >
+                  {readerTool === "region"
+                    ? t("mobile.regionSelect")
+                    : readerTool === "highlight"
+                      ? t("pdf.tool.highlight")
+                      : t("pdf.tool.paragraph")}
+                </button>
+              )}
+            </div>
+          ) : (
           <div className="pointer-events-auto inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/95 backdrop-blur border border-[#D6D3CC] shadow-xs text-[11.5px] text-[#1A1A1A]">
             <form
               onSubmit={(e) => {
@@ -2401,6 +2469,7 @@ export function PdfViewer({
               </div>
             )}
           </div>
+          )}
         </div>
       )}
 

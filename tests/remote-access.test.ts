@@ -18,10 +18,10 @@ import {
 } from "../plugins/remote-access/gateway.ts";
 import {
   detectCloudflared,
-  detectSsh,
-  extractLocalhostRunUrl,
-  extractPinggyUrl,
+  extractCloudflareToken,
   isCloudflareRateLimitError,
+  isMaskedTokenPlaceholder,
+  maskTunnelToken,
   stripAnsi,
 } from "../plugins/remote-access/tunnel.ts";
 import { ConfigStore } from "../kernel/config.ts";
@@ -444,10 +444,39 @@ describe("RemoteAccess: Gateway Reverse Proxy, Auth & Route Guard", () => {
   });
 });
 
-describe("RemoteAccess: PluginHost Integration & Zero-Coupling", () => {
-  it("loads in PluginHost, serves UI/QR/codes, starts LAN gateway, and disposes cleanly", async () => {
-    const fakeWs = await makeTempDir("paperpi-remote-ws-");
+describe("RemoteAccess: PluginHost Integration, Token Persistence & Zero-Coupling", () => {
+  it("persists Named Tunnel token globally, preserves it across restarts & masked payloads, proxies traffic, and disposes cleanly", async () => {
+    const fakeWs1 = await makeTempDir("paperpi-remote-ws1-");
+    const fakeWs2 = await makeTempDir("paperpi-remote-ws2-");
+    const binDir = await makeTempDir("paperpi-mock-cf-");
     const realRoot = path.resolve(import.meta.dirname, "..");
+
+    const argsLogFile = path.join(binDir, "cf-args.jsonl");
+    const mockCfBin = path.join(binDir, "cloudflared");
+    await fsp.writeFile(
+      mockCfBin,
+      [
+        "#!/usr/bin/env node",
+        'const fs = require("node:fs");',
+        'const args = process.argv.slice(2);',
+        'if (args[0] === "--version") { console.log("cloudflared version 2026.12.0 (mock)"); process.exit(0); }',
+        `fs.appendFileSync(${JSON.stringify(argsLogFile)}, JSON.stringify(args) + "\\n");`,
+        'const tokIdx = args.indexOf("--token");',
+        'const tok = tokIdx >= 0 ? args[tokIdx + 1] : "";',
+        'if (!tok || tok.includes("•")) { console.error("Provided Tunnel token is not valid."); process.exit(255); }',
+        'console.error("INF Registered tunnel connection connIndex=0");',
+        'process.on("SIGTERM", () => process.exit(0));',
+        'setInterval(() => {}, 1000);',
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+
+    const prevCfBin = process.env.PAPERPI_CLOUDFLARED_BIN;
+    process.env.PAPERPI_CLOUDFLARED_BIN = mockCfBin;
+    cleanupCallbacks.push(() => {
+      if (prevCfBin === undefined) delete process.env.PAPERPI_CLOUDFLARED_BIN;
+      else process.env.PAPERPI_CLOUDFLARED_BIN = prevCfBin;
+    });
 
     // Mock upstream target so plugin start/gateway proxy works E2E
     const mockUpstream = http.createServer((req, res) => {
@@ -464,34 +493,35 @@ describe("RemoteAccess: PluginHost Integration & Zero-Coupling", () => {
         }),
     );
 
+    const stateDir = await makeTempDir("paperpi-state-");
     const prevStateDir = process.env.PAPERPI_STATE_DIR;
-    process.env.PAPERPI_STATE_DIR = await makeTempDir("paperpi-state-");
+    process.env.PAPERPI_STATE_DIR = stateDir;
     cleanupCallbacks.push(() => {
       if (prevStateDir === undefined) delete process.env.PAPERPI_STATE_DIR;
       else process.env.PAPERPI_STATE_DIR = prevStateDir;
     });
 
-    const config = new ConfigStore(realRoot, fakeWs);
-    const eventBus = new EventBus();
-    const workspace = new WorkspaceService(fakeWs, eventBus, () => {});
-    const host = new PluginHost({
+    const config1 = new ConfigStore(realRoot, fakeWs1);
+    const eventBus1 = new EventBus();
+    const workspace1 = new WorkspaceService(fakeWs1, eventBus1, () => {});
+    const host1 = new PluginHost({
       repoRoot: realRoot,
-      config,
-      eventBus,
-      workspace,
+      config: config1,
+      eventBus: eventBus1,
+      workspace: workspace1,
       pushClientEvent: () => {},
     });
-    cleanupCallbacks.push(() => host.disposeAll());
+    cleanupCallbacks.push(() => host1.disposeAll());
 
-    await host.loadAll();
-    const remotePlugin = host.listPlugins().find((p) => p.id === "remote-access");
+    await host1.loadAll();
+    const remotePlugin = host1.listPlugins().find((p) => p.id === "remote-access");
     assert.ok(remotePlugin, "remote-access plugin should load");
     assert.equal(remotePlugin.enabled, true);
     assert.equal(remotePlugin.kind, "pi-upgraded");
     assert.ok(remotePlugin.tools.some((t) => t.name === "remote_access_start"));
     assert.ok(remotePlugin.tools.some((t) => t.name === "remote_access_issue_code"));
 
-    const ui = host.getUIContributions();
+    const ui = host1.getUIContributions();
     assert.ok(ui.workspaceBlocks.some((b) => b.id === "remote"));
     assert.ok(
       ui.statusPills.some(
@@ -500,8 +530,8 @@ describe("RemoteAccess: PluginHost Integration & Zero-Coupling", () => {
     );
     assert.equal(ui.resolvedLocale?.textOverrides?.["Remote"], "远程访问");
 
-    // Verify UI static view & QR endpoint
-    const uiRes = await host.dispatchRoute({
+    // Verify UI static view loads cleanly
+    const uiRes = await host1.dispatchRoute({
       pluginId: "remote-access",
       method: "GET",
       subPath: "/ui/index.html",
@@ -512,34 +542,90 @@ describe("RemoteAccess: PluginHost Integration & Zero-Coupling", () => {
     assert.equal(uiRes.status, 200);
     assert.ok((await uiRes.text()).includes("/api/surface-i18n.js"));
 
-    // Start in lan-direct mode on ephemeral port pointing to mockUpstream
-    const startRes = await host.dispatchRoute({
+    // Save Named Tunnel token by pasting full CLI command + domain URL
+    const realToken = "eyJhIjoiMTIzNDU2Nzg5MCIsInQiOiJhYmNkZWZnaCJ9";
+    const saveRes = await host1.dispatchRoute({
+      pluginId: "remote-access",
+      method: "PUT",
+      subPath: "/settings",
+      query: {},
+      body: {
+        provider: "cloudflared-named",
+        tunnelToken: `cloudflared tunnel run --token ${realToken}`,
+        customPublicUrl: "https://paper.example.com/",
+        gatewayPort: 0,
+        upstreamUrl: `http://127.0.0.1:${mockPort}`,
+      },
+      rawRequest: new Request("http://localhost/api/p/remote-access/settings", { method: "PUT" }),
+    });
+    assert.equal(saveRes.status, 200);
+    const saveJson = (await saveRes.json()) as {
+      ok: boolean;
+      settings: {
+        hasTunnelToken: boolean;
+        maskedTunnelToken: string;
+        customPublicUrl: string;
+      };
+    };
+    assert.equal(saveJson.ok, true);
+    assert.equal(saveJson.settings.hasTunnelToken, true);
+    assert.equal(saveJson.settings.maskedTunnelToken, maskTunnelToken(realToken));
+    assert.equal(saveJson.settings.customPublicUrl, "https://paper.example.com");
+
+    // Verify token is stored globally in remote-access.json and NOT in workspace .paperpi/config.json
+    const globalSaved = JSON.parse(
+      await fsp.readFile(path.join(stateDir, "remote-access.json"), "utf8"),
+    ) as { tunnelToken: string; customPublicUrl: string };
+    assert.equal(globalSaved.tunnelToken, realToken);
+    assert.equal(globalSaved.customPublicUrl, "https://paper.example.com");
+
+    const wsConfigPath = path.join(fakeWs1, ".paperpi", "config.json");
+    if (fs.existsSync(wsConfigPath)) {
+      const wsCfgText = await fsp.readFile(wsConfigPath, "utf8");
+      assert.ok(!wsCfgText.includes(realToken), "tunnelToken must never be written to workspace config");
+    }
+
+    // Start Named Tunnel
+    const startRes = await host1.dispatchRoute({
       pluginId: "remote-access",
       method: "POST",
       subPath: "/start",
       query: {},
       body: {
-        provider: "lan-direct",
-        gatewayPort: 0,
-        upstreamUrl: `http://127.0.0.1:${mockPort}`,
-        persist: false,
+        provider: "cloudflared-named",
       },
       rawRequest: new Request("http://localhost/api/p/remote-access/start", { method: "POST" }),
     });
     assert.equal(startRes.status, 200);
     const startJson = (await startRes.json()) as {
       running: boolean;
+      tunnel: { provider: string; publicUrl: string | null };
       gateway: { listening: boolean; url: string };
       primaryCode: { id: string; code: string; ttlMinutes: number };
       magicLink: string;
     };
     assert.equal(startJson.running, true);
+    assert.equal(startJson.tunnel.provider, "cloudflared-named");
+    assert.equal(startJson.tunnel.publicUrl, "https://paper.example.com");
     assert.equal(startJson.gateway.listening, true);
     assert.equal(startJson.primaryCode.ttlMinutes, 10);
-    assert.ok(startJson.magicLink.includes(encodeURIComponent(startJson.primaryCode.code)));
+    assert.ok(startJson.magicLink.startsWith("https://paper.example.com/?code="));
+
+    // Verify mock cloudflared received the exact extracted token
+    const recordedArgs1 = (await fsp.readFile(argsLogFile, "utf8"))
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l) as string[]);
+    assert.deepEqual(recordedArgs1[0], [
+      "tunnel",
+      "--no-autoupdate",
+      "run",
+      "--token",
+      realToken,
+    ]);
 
     // QR SVG renders magic link cleanly
-    const qrRes = await host.dispatchRoute({
+    const qrRes = await host1.dispatchRoute({
       pluginId: "remote-access",
       method: "GET",
       subPath: "/qr",
@@ -563,7 +649,6 @@ describe("RemoteAccess: PluginHost Integration & Zero-Coupling", () => {
     const proxiedGetWs = await fetch(`${startJson.gateway.url}/api/workspace`, {
       headers: { Cookie: visitorCookie },
     });
-    // GET /api/workspace is allowed for remote UI bootstrapping
     assert.equal(proxiedGetWs.status, 200);
 
     const proxiedPostWs = await fetch(`${startJson.gateway.url}/api/workspace`, {
@@ -571,7 +656,6 @@ describe("RemoteAccess: PluginHost Integration & Zero-Coupling", () => {
       headers: { Cookie: visitorCookie, "Content-Type": "application/json" },
       body: JSON.stringify({ path: "/tmp" }),
     });
-    // POST /api/workspace is blocked by protectHostRoutes=true
     assert.equal(proxiedPostWs.status, 403);
 
     const proxiedFiles = await fetch(`${startJson.gateway.url}/api/files`, {
@@ -582,7 +666,7 @@ describe("RemoteAccess: PluginHost Integration & Zero-Coupling", () => {
     assert.equal(filesJson.upstreamOk, true);
 
     // Status shows 1 active visitor session; kick it via plugin route
-    const statusRes = await host.dispatchRoute({
+    const statusRes = await host1.dispatchRoute({
       pluginId: "remote-access",
       method: "GET",
       subPath: "/status",
@@ -596,7 +680,7 @@ describe("RemoteAccess: PluginHost Integration & Zero-Coupling", () => {
     };
     assert.equal(statusJson.activeSessionCount, 1);
 
-    const kickRes = await host.dispatchRoute({
+    const kickRes = await host1.dispatchRoute({
       pluginId: "remote-access",
       method: "DELETE",
       subPath: `/sessions/${statusJson.sessions[0].id}`,
@@ -613,13 +697,89 @@ describe("RemoteAccess: PluginHost Integration & Zero-Coupling", () => {
     });
     assert.equal(kickedAccess.status, 401);
 
-    // Disable plugin -> cleanly tears down gateway without throwing
-    await host.deactivatePlugin("remote-access");
+    // Disable host1 -> cleanly tears down gateway & tunnel
+    await host1.deactivatePlugin("remote-access");
     await assert.rejects(() => fetch(`${startJson.gateway.url}/__paperpi_auth/session`));
+
+    // Simulate app restart & switching to another workspace: token persists and masked placeholder never overwrites it
+    const config2 = new ConfigStore(realRoot, fakeWs2);
+    const eventBus2 = new EventBus();
+    const workspace2 = new WorkspaceService(fakeWs2, eventBus2, () => {});
+    const host2 = new PluginHost({
+      repoRoot: realRoot,
+      config: config2,
+      eventBus: eventBus2,
+      workspace: workspace2,
+      pushClientEvent: () => {},
+    });
+    cleanupCallbacks.push(() => host2.disposeAll());
+    await host2.loadAll();
+
+    const status2 = (await (
+      await host2.dispatchRoute({
+        pluginId: "remote-access",
+        method: "GET",
+        subPath: "/status",
+        query: {},
+        body: undefined,
+        rawRequest: new Request("http://localhost/api/p/remote-access/status"),
+      })
+    ).json()) as {
+      settings: { hasTunnelToken: boolean; maskedTunnelToken: string; customPublicUrl: string };
+    };
+    assert.equal(status2.settings.hasTunnelToken, true);
+    assert.equal(status2.settings.maskedTunnelToken, maskTunnelToken(realToken));
+    assert.equal(status2.settings.customPublicUrl, "https://paper.example.com");
+
+    // Re-starting while passing a masked placeholder or blank token MUST still pass realToken to cloudflared
+    const restartRes = await host2.dispatchRoute({
+      pluginId: "remote-access",
+      method: "POST",
+      subPath: "/start",
+      query: {},
+      body: {
+        provider: "cloudflared-named",
+        tunnelToken: "••••",
+        gatewayPort: 0,
+        upstreamUrl: `http://127.0.0.1:${mockPort}`,
+        persist: false,
+      },
+      rawRequest: new Request("http://localhost/api/p/remote-access/start", { method: "POST" }),
+    });
+    assert.equal(restartRes.status, 200);
+
+    const recordedArgs2 = (await fsp.readFile(argsLogFile, "utf8"))
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l) as string[]);
+    assert.equal(recordedArgs2.length, 2);
+    assert.deepEqual(recordedArgs2[1], [
+      "tunnel",
+      "--no-autoupdate",
+      "run",
+      "--token",
+      realToken,
+    ]);
+
+    // Explicitly clearing token works
+    const clearRes = await host2.dispatchRoute({
+      pluginId: "remote-access",
+      method: "PUT",
+      subPath: "/settings",
+      query: {},
+      body: { clearTunnelToken: true },
+      rawRequest: new Request("http://localhost/api/p/remote-access/settings", { method: "PUT" }),
+    });
+    assert.equal(clearRes.status, 200);
+    const clearJson = (await clearRes.json()) as {
+      settings: { hasTunnelToken: boolean; maskedTunnelToken: string };
+    };
+    assert.equal(clearJson.settings.hasTunnelToken, false);
+    assert.equal(clearJson.settings.maskedTunnelToken, "");
 
     // Verify cloudflared detector returns well-formed structure
     const cf = detectCloudflared();
-    assert.equal(typeof cf.detected, "boolean");
+    assert.equal(cf.detected, true);
 
     // Verify zero cross-plugin or kernel imports inside plugins/remote-access
     const pluginFiles = fs
@@ -635,7 +795,7 @@ describe("RemoteAccess: PluginHost Integration & Zero-Coupling", () => {
     }
   });
 
-  it("parses localhost.run / Pinggy URLs, detects Cloudflare 429, strips ANSI, and detects ssh", () => {
+  it("extracts & masks Cloudflare tunnel tokens, detects 429, and strips ANSI", () => {
     assert.equal(stripAnsi("\x1b[7mhello\x1b[0m\r"), "hello");
     assert.equal(
       isCloudflareRateLimitError(
@@ -645,48 +805,26 @@ describe("RemoteAccess: PluginHost Integration & Zero-Coupling", () => {
     );
     assert.equal(isCloudflareRateLimitError("tunnel registered successfully"), false);
 
-    // localhost.run CloudEvent JSON + plain URL + ignore admin/docs links
+    const tok = "eyJhIjoiMTIzNDU2Nzg5MCIsInQiOiJhYmNkZWZnaCJ9";
+    assert.equal(extractCloudflareToken(tok), tok);
     assert.equal(
-      extractLocalhostRunUrl(
-        JSON.stringify({
-          type: "run.localhost.tunnel.registered",
-          data: { address: "0c618ad253d923.app.lhr.life", message: "https://0c618ad253d923.app.lhr.life" },
-        }),
-      ),
-      "https://0c618ad253d923.app.lhr.life",
+      extractCloudflareToken(`cloudflared.exe service install ${tok}`),
+      tok,
     );
     assert.equal(
-      extractLocalhostRunUrl("tunneled with tls termination, https://abc123.lhr.life"),
-      "https://abc123.lhr.life",
+      extractCloudflareToken(`cloudflared tunnel run --token "${tok}"`),
+      tok,
     );
     assert.equal(
-      extractLocalhostRunUrl("To set up and manage custom domains go to https://admin.localhost.run/"),
-      null,
+      extractCloudflareToken(`cloudflared tunnel --no-autoupdate run --token=${tok}`),
+      tok,
     );
-    assert.equal(
-      extractLocalhostRunUrl("See https://localhost.run/docs/custom-domains"),
-      null,
-    );
-
-    // Pinggy URLs + ignore dashboard link
-    assert.equal(
-      extractPinggyUrl("  https://lcgfi-39-157-81-230.run.pinggy-free.link  "),
-      "https://lcgfi-39-157-81-230.run.pinggy-free.link",
-    );
-    assert.equal(
-      extractPinggyUrl("https://wapsv-39-157-81-230.free.pinggy.net"),
-      "https://wapsv-39-157-81-230.free.pinggy.net",
-    );
-    assert.equal(
-      extractPinggyUrl("Upgrade to Pinggy Pro: https://dashboard.pinggy.io"),
-      null,
-    );
-
-    const ssh = detectSsh();
-    assert.equal(typeof ssh.detected, "boolean");
-    if (ssh.detected) {
-      assert.ok(ssh.path);
-    }
+    assert.equal(maskTunnelToken(tok), "eyJhIj••••aCJ9");
+    assert.equal(maskTunnelToken("short"), "••••");
+    assert.equal(maskTunnelToken(""), "");
+    assert.equal(isMaskedTokenPlaceholder("••••"), true);
+    assert.equal(isMaskedTokenPlaceholder("eyJhIj••••aCJ9"), true);
+    assert.equal(isMaskedTokenPlaceholder(tok), false);
   });
 
   it("activates and operates safely when no workspace is open (workspaceRoot = null)", async () => {

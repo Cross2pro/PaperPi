@@ -418,6 +418,21 @@ export const EN_MESSAGES = {
     "Point PaperPi to any local directory containing your LaTeX manuscript, skills, and plugins.",
   "hub.workspace.openFolder": "Open Folder",
   "hub.workspace.switched": "Switched workspace to {path}",
+
+  "mobile.tab.editor": "Editor",
+  "mobile.tab.pdfPreview": "PDF Preview",
+  "mobile.tab.paper": "Paper",
+  "mobile.tab.piChat": "Pi Chat",
+  "mobile.tab.more": "More",
+  "mobile.library": "Library",
+  "mobile.files": "Files",
+  "mobile.close": "Close",
+  "mobile.settingsTitle": "PaperPi · Settings",
+  "mobile.backToWorkspace": "Back to workspace",
+  "mobile.more.blocksHeading": "Workspace Blocks",
+  "mobile.more.quickActions": "Quick Controls",
+  "mobile.regionSelect": "Region Select",
+  "mobile.piAssistant": "Pi Assistant",
 } as const;
 
 export type MessageKey = keyof typeof EN_MESSAGES;

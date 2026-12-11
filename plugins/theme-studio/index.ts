@@ -630,10 +630,6 @@ export const paperpi = definePaperPiSurface({
         theme: nextState.activeTheme,
         previousThemeId,
       });
-      ctx.pushClientEvent("theme:changed", {
-        theme: nextState.activeTheme,
-        previousThemeId,
-      });
     };
 
     const controller: ThemeController = {

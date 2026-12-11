@@ -115,6 +115,7 @@ export interface StatusPillContribution {
   tone: "ok" | "warn" | "error" | "neutral";
   actionRoute?: string;
   clientAction?: "open-theme-picker" | `open-block:${string}`;
+  requiresWorkspace?: boolean;
   tooltip?: string;
 }
 
@@ -328,6 +329,18 @@ export interface ResolvedThemeState {
   applyRoute?: string;
   themesRoute?: string;
   customizeBlockId?: string;
+}
+
+export interface MobileNavItemContribution {
+  id: string;
+  label: string;
+  icon?: string;
+  group: "primary" | "more";
+  targetMode: string;
+  targetHubSection?: string;
+  targetAction?: "open-library" | "open-files" | "open-pi";
+  requiresWorkspace?: boolean;
+  badge?: string;
 }
 
 export interface UIContributions {

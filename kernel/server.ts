@@ -967,7 +967,7 @@ export async function createPaperPiApp(opts?: {
     const id = c.req.param("id");
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
     const settings = config.setPluginSettings(id, body);
-    await pluginHost.reloadAll();
+    await pluginHost.reloadPlugin(id, body, settings);
     piRuntime.resetRuntimeCache();
     return c.json({ settings });
   });

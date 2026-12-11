@@ -338,14 +338,6 @@ export const paperpi = definePaperPiSurface({
   },
 
   setup(api, ctx) {
-    api.defineSlot("compiler.diagnostic-actions", {
-      description:
-        "Contextual quick-fix or inspection actions for LaTeX compile diagnostics",
-    });
-    api.defineSlot("compiler.post-build-actions", {
-      description: "Actions available after a LaTeX build completes",
-    });
-
     const readSettings = (): CompilerSettings => {
       const saved = ctx.getPluginSettings<Partial<CompilerSettings>>();
       return {
@@ -467,6 +459,7 @@ export const paperpi = definePaperPiSurface({
           label: tectonicBin ? "Tectonic · Ready" : "Tectonic · Missing",
           tone: tectonicBin ? "ok" : "warn",
           actionRoute: "/api/p/tectonic-compiler/compile",
+          requiresWorkspace: true,
           tooltip: tectonicVersion || "Click to compile LaTeX",
         },
       ],
