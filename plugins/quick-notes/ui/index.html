@@ -2,10 +2,12 @@
 <html lang="en" data-i18n-title="PaperPi · Quick Notes">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no" />
 <title>PaperPi · Quick Notes</title>
 <script src="/api/surface-i18n.js"></script>
 <script src="/api/surface-theme.js"></script>
+<script src="/api/surface-zoom.js"></script>
+<script src="/api/surface-events.js"></script>
 <style>
   :root {
     --bg-chrome: #F9F8F6;
@@ -737,20 +739,14 @@
   }
 
   // Live SSE updates for note mutations & Link 3+ plugin hot reloads
-  const es = new EventSource("/api/events");
-  es.onmessage = (ev) => {
-    try {
-      const msg = JSON.parse(ev.data);
-      if (msg.type === "notes:changed") {
-        void loadNotes();
-      } else if (msg.type === "plugins:updated" || msg.type === "workspace:switched") {
-        void loadSlots();
-        void loadNotes();
-      }
-    } catch {
-      // ignore
+  window.PaperPiEvents?.subscribe((msg) => {
+    if (msg.type === "notes:changed") {
+      void loadNotes();
+    } else if (msg.type === "plugins:updated" || msg.type === "workspace:switched") {
+      void loadSlots();
+      void loadNotes();
     }
-  };
+  });
 
   window.PaperPiI18n?.onChange(() => renderAll());
   window.PaperPiI18n?.ready();

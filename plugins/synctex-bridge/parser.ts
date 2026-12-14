@@ -10,6 +10,11 @@ import {
   type SemanticElementKind,
   type SemanticFingerprint,
 } from "../../sdk/latex-semantics.ts";
+import {
+  alignBlocksToPdfText,
+  buildPdfTextStream,
+  type PdfTextPage,
+} from "./text-align.ts";
 
 export type SyncTexBoxKind =
   | "hbox"
@@ -1034,6 +1039,8 @@ export function buildSemanticElementMap(
     readFileSync?: (relPath: string) => string | null;
     fileExistsSync?: (relPath: string) => boolean;
     probeAnchors?: ProbeAnchor[];
+    /** Text layer of the compiled PDF; when present it overrides SyncTeX geometry. */
+    pdfText?: PdfTextPage[];
   } = {},
 ): DocumentSemanticMap {
   const mainFile = normalizePathSlashes(opts.mainFile || "main.tex");
@@ -1532,6 +1539,44 @@ export function buildSemanticElementMap(
       geometrySource,
       confidence,
     });
+  }
+
+  // --- PASS 4: Text-anchored correction -------------------------------------
+  // SyncTeX positions can be wrong (PGF-shifted boxes such as tcolorbox, paragraphs
+  // flushed onto the next command's line). The rendered PDF text is ground truth, so
+  // blocks that can be aligned with it take their geometry from the PDF lines.
+  if (opts.pdfText && opts.pdfText.length > 0 && opts.readFileSync) {
+    const hints = new Map<string, PdfRectPt[]>();
+    for (const el of elements) if (el.rects.length > 0) hints.set(el.id, el.rects);
+    const aligned = alignBlocksToPdfText(allBlocks, {
+      mainFile,
+      readFile: opts.readFileSync,
+      stream: buildPdfTextStream(opts.pdfText),
+      hints,
+    });
+    for (const k of Object.keys(elementsByPage)) delete elementsByPage[Number(k)];
+    for (const el of elements) {
+      const geo = el.geometrySource === "tex-probe" ? undefined : aligned.get(el.id);
+      if (geo && geo.rects.length > 0) {
+        el.rects = geo.rects;
+        el.geometrySource = "pdf-text";
+        el.confidence = geo.source === "text" ? 0.97 : 0.92;
+        el.bboxByPage = {};
+        const perPage = new Map<number, PdfRectPt[]>();
+        for (const r of el.rects) {
+          const arr = perPage.get(r.page);
+          if (arr) arr.push(r);
+          else perPage.set(r.page, [r]);
+        }
+        for (const [page, list] of perPage) {
+          const u = unionRects(list);
+          if (u) el.bboxByPage[page] = u;
+        }
+      }
+      for (const page of Object.keys(el.bboxByPage)) {
+        (elementsByPage[Number(page)] ||= []).push(el.id);
+      }
+    }
   }
 
   return {

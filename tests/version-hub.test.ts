@@ -996,4 +996,111 @@ export const paperpi = definePaperPiSurface({
       await kernel.shutdown();
     }
   });
+
+  it("archives and recovers box-select annotation PNG assets and resolves mainFile softly from compiler.service", async () => {
+    process.env.PAPERPI_STATE_DIR = await makeTempDir("paperpi-vh-asset-state-");
+    process.env.PI_CODING_AGENT_DIR = await makeTempDir("paperpi-vh-asset-agent-");
+    const ws = await makeTempDir("paperpi-vh-asset-ws-");
+    await fsp.mkdir(path.join(ws, ".paperpi", "build"), { recursive: true });
+    await fsp.writeFile(path.join(ws, "main.tex"), "\\section{Main}\n", "utf8");
+    await fsp.writeFile(path.join(ws, "paper.tex"), "\\section{Paper}\n", "utf8");
+    await fsp.writeFile(path.join(ws, ".paperpi", "build", "main.pdf"), "%PDF-1.4\nMAIN_PDF\n", "utf8");
+    await fsp.writeFile(path.join(ws, ".paperpi", "build", "paper.pdf"), "%PDF-1.4\nPAPER_PDF\n", "utf8");
+
+    const kernel = await createPaperPiApp({
+      repoRoot: path.resolve(import.meta.dirname, ".."),
+      workspaceRoot: ws,
+      watch: false,
+    });
+
+    try {
+      // Configure tectonic-compiler to use custom mainFile = "paper.tex"
+      const setRes = await kernel.app.request("/api/plugins/tectonic-compiler/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mainFile: "paper.tex" }),
+      });
+      assert.equal(setRes.status, 200);
+
+      // 1. Create region annotation with PNG screenshot asset
+      const createAnnRes = await kernel.app.request(
+        "/api/p/literature-hub/papers/workspace-paper/annotations",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            page: 1,
+            kind: "region",
+            rects: [{ x: 10, y: 15, width: 80, height: 40 }],
+            note: "Figure 1 zoom",
+            imageBase64: TINY_PNG_DATA_URL,
+          }),
+        },
+      );
+      assert.equal(createAnnRes.status, 201);
+      const ann = ((await createAnnRes.json()) as {
+        annotation: { id: string; imageAsset?: string };
+      }).annotation;
+      assert.ok(ann.imageAsset);
+
+      const originalAssetRes = await kernel.app.request(
+        `/api/p/literature-hub/annotation-assets/${encodeURIComponent(ann.imageAsset)}`,
+      );
+      assert.equal(originalAssetRes.status, 200);
+      const originalBytes = Buffer.from(await originalAssetRes.arrayBuffer());
+
+      // 2. Tag milestone snapshot -> archives paper.pdf (not main.pdf) & annotation screenshot
+      const tagRes = await kernel.app.request("/api/p/version-hub/snapshots", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "tag", tag: "v-paper-assets" }),
+      });
+      assert.equal(tagRes.status, 201);
+      const snapId = ((await tagRes.json()) as { snapshot: { id: string } }).snapshot.id;
+
+      const snapPdfRes = await kernel.app.request(
+        `/api/p/version-hub/snapshots/${snapId}/pdf`,
+      );
+      assert.equal(snapPdfRes.status, 200);
+      assert.equal(await snapPdfRes.text(), "%PDF-1.4\nPAPER_PDF\n");
+
+      // 3. Delete annotation (removes live PNG file too)
+      const delRes = await kernel.app.request(
+        `/api/p/literature-hub/papers/workspace-paper/annotations/${ann.id}`,
+        { method: "DELETE" },
+      );
+      assert.equal(delRes.status, 200);
+      assert.equal(
+        (
+          await kernel.app.request(
+            `/api/p/literature-hub/annotation-assets/${encodeURIComponent(ann.imageAsset)}`,
+          )
+        ).status,
+        404,
+      );
+
+      // 4. Recover deleted annotation -> restores PNG asset bytes identically
+      const recRes = await kernel.app.request(
+        `/api/p/version-hub/snapshots/${snapId}/recover-item`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            participantId: "literature-annotations",
+            itemId: ann.id,
+          }),
+        },
+      );
+      assert.equal(recRes.status, 200);
+
+      const recoveredAssetRes = await kernel.app.request(
+        `/api/p/literature-hub/annotation-assets/${encodeURIComponent(ann.imageAsset)}`,
+      );
+      assert.equal(recoveredAssetRes.status, 200);
+      const recoveredBytes = Buffer.from(await recoveredAssetRes.arrayBuffer());
+      assert.deepEqual(recoveredBytes, originalBytes);
+    } finally {
+      await kernel.shutdown();
+    }
+  });
 });

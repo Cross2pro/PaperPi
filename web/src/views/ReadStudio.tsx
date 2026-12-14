@@ -3,222 +3,59 @@ import { Bookmark, FileText, Loader2, MessageSquare, Plus, Upload, X } from "luc
 import { api } from "../api/client";
 import { useI18n } from "../i18n/I18nContext";
 import { useLayout } from "../layout/LayoutContext";
-import { useTheme } from "../theme/ThemeContext";
+import { useNetwork } from "../network/NetworkContext";
 import type {
   AnnotationColor,
+  ChatContextRef,
   LibraryPaper,
   PaperAnnotation,
   PaperAnnotationPatch,
+  PdfAskPiPayload,
   PiLoginRequest,
   PiStatus,
+  QueuedPiAsk,
   ReaderActionContribution,
   ReaderAnnotationActionContribution,
   ReaderSidePanelContribution,
+  SemanticElement,
   SkillItem,
 } from "../types";
 import { PdfViewer } from "../components/PdfViewer";
 import { PiAgentPanel } from "../components/PiAgentPanel";
 import { ReaderCommentsPanel } from "../components/ReaderCommentsPanel";
+import {
+  SidePanelIframe,
+  type SidePanelPaperContext,
+} from "../components/SidePanelIframe";
 import { SplitHandle, usePaneSize } from "../components/SplitHandle";
 import {
+  getAnnotationBounds,
   getAnnotationColorStyle,
   hasUserComment,
   sortAnnotations,
 } from "../utils/annotationStyles";
+import type { PtRect } from "../utils/pdfTextLayout";
 
-interface ReaderPaperContext {
-  id: string;
-  title: string;
-  authors: string;
-  year: string;
-  bibtexKey?: string;
-  filename?: string;
-}
-
-interface ReaderPanelIframeProps {
-  panel: ReaderSidePanelContribution & { pluginId: string };
-  paper: ReaderPaperContext | null;
-  pendingSelection: {
-    panelId: string;
-    nonce: number;
-    payload: Record<string, unknown>;
-  } | null;
-  onJumpPage: (page: number, paperId?: string) => void;
-  onInsertTex?: (opts: {
-    file: string;
-    snippet: string;
-    navigateToWrite?: boolean;
-  }) => Promise<void>;
-  onNavigateMode?: (opts: {
-    mode: string;
-    paperId?: string;
-    file?: string;
-  }) => void;
-  onRefreshWorkspace: () => Promise<void>;
-  onOpenModelsSettings: () => void;
-}
-
-function ReaderPanelIframe({
-  panel,
-  paper,
-  pendingSelection,
-  onJumpPage,
-  onInsertTex,
-  onNavigateMode,
-  onRefreshWorkspace,
-  onOpenModelsSettings,
-}: ReaderPanelIframeProps) {
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const { locale, activePack, tx } = useI18n();
-  const { effectiveTheme } = useTheme();
-  const lastSelectionNonce = useRef<number>(0);
-
-  const sendLocale = useCallback(() => {
-    const win = iframeRef.current?.contentWindow;
-    if (!win) return;
-    win.postMessage(
-      {
-        type: "paperpi:locale",
-        locale,
-        messages: activePack?.messages || {},
-        textOverrides: activePack?.textOverrides || {},
-        patternOverrides: activePack?.patternOverrides || [],
-      },
-      window.location.origin,
+async function fetchAnnotationAssetAsDataUrl(
+  imageAsset: string,
+): Promise<string | undefined> {
+  if (!imageAsset) return undefined;
+  try {
+    const res = await fetch(
+      `/api/p/literature-hub/annotation-assets/${encodeURIComponent(imageAsset)}`,
     );
-  }, [locale, activePack]);
-
-  const sendTheme = useCallback(() => {
-    const win = iframeRef.current?.contentWindow;
-    if (!win) return;
-    win.postMessage(
-      {
-        type: "paperpi:theme",
-        theme: effectiveTheme,
-      },
-      window.location.origin,
-    );
-  }, [effectiveTheme]);
-
-  const sendReaderContext = useCallback(() => {
-    const win = iframeRef.current?.contentWindow;
-    if (!win) return;
-    win.postMessage(
-      {
-        type: "paperpi:reader-context",
-        paper,
-      },
-      window.location.origin,
-    );
-  }, [paper]);
-
-  useEffect(() => {
-    sendLocale();
-  }, [sendLocale, panel.viewRoute]);
-
-  useEffect(() => {
-    sendTheme();
-  }, [sendTheme, panel.viewRoute]);
-
-  useEffect(() => {
-    sendReaderContext();
-  }, [sendReaderContext, panel.viewRoute]);
-
-  useEffect(() => {
-    if (
-      !pendingSelection ||
-      pendingSelection.panelId !== panel.id ||
-      pendingSelection.nonce === lastSelectionNonce.current
-    ) {
-      return;
-    }
-    const win = iframeRef.current?.contentWindow;
-    if (!win) return;
-    lastSelectionNonce.current = pendingSelection.nonce;
-    win.postMessage(
-      {
-        type: "paperpi:reader-selection",
-        selection: pendingSelection.payload,
-      },
-      window.location.origin,
-    );
-  }, [pendingSelection, panel.id]);
-
-  useEffect(() => {
-    const onMessage = (e: MessageEvent) => {
-      if (e.origin !== window.location.origin) return;
-      const win = iframeRef.current?.contentWindow;
-      if (win && e.source !== win) return;
-      const data = e.data as {
-        type?: string;
-        page?: number;
-        paperId?: string;
-        mode?: string;
-        file?: string;
-        snippet?: string;
-        navigateToWrite?: boolean;
-      } | null;
-      if (!data?.type) return;
-
-      if (data.type === "paperpi:locale-ready") {
-        sendLocale();
-      } else if (data.type === "paperpi:theme-ready") {
-        sendTheme();
-      } else if (data.type === "paperpi:reader-context-ready") {
-        sendReaderContext();
-      } else if (data.type === "paperpi:jump-page" && typeof data.page === "number") {
-        onJumpPage(data.page, data.paperId);
-      } else if (
-        data.type === "paperpi:insert-tex" &&
-        data.file &&
-        typeof data.snippet === "string" &&
-        onInsertTex
-      ) {
-        void onInsertTex({
-          file: data.file,
-          snippet: data.snippet,
-          navigateToWrite: data.navigateToWrite,
-        });
-      } else if (data.type === "paperpi:navigate" && data.mode && onNavigateMode) {
-        onNavigateMode({
-          mode: data.mode,
-          paperId: data.paperId,
-          file: data.file,
-        });
-      } else if (data.type === "paperpi:refresh") {
-        void onRefreshWorkspace();
-      } else if (data.type === "paperpi:open-models") {
-        onOpenModelsSettings();
-      }
-    };
-
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
-  }, [
-    sendLocale,
-    sendTheme,
-    sendReaderContext,
-    onJumpPage,
-    onInsertTex,
-    onNavigateMode,
-    onRefreshWorkspace,
-    onOpenModelsSettings,
-  ]);
-
-  return (
-    <iframe
-      ref={iframeRef}
-      key={`${panel.pluginId}:${panel.id}`}
-      src={panel.viewRoute}
-      title={tx(panel.label)}
-      onLoad={() => {
-        sendLocale();
-        sendTheme();
-        sendReaderContext();
-      }}
-      className="w-full h-full border-0 bg-[#F9F8F6]"
-    />
-  );
+    if (!res.ok) return undefined;
+    const blob = await res.blob();
+    return await new Promise<string | undefined>((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () =>
+        resolve(typeof reader.result === "string" ? reader.result : undefined);
+      reader.onerror = () => resolve(undefined);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return undefined;
+  }
 }
 
 interface ReadStudioProps {
@@ -294,12 +131,10 @@ export function ReadStudio({
     openPopover?: boolean;
   } | null>(null);
   const activePaperIdRef = useRef<string | null>(null);
-  const [queuedAsk, setQueuedAsk] = useState<{
-    nonce: number;
-    prompt: string;
-    regionImageBase64?: string;
-    regionLabel?: string;
-  } | null>(null);
+  const pdfCaptureRef = useRef<
+    ((page: number, rect: PtRect) => Promise<string | undefined>) | null
+  >(null);
+  const [queuedAsk, setQueuedAsk] = useState<QueuedPiAsk | null>(null);
   const [pendingSelectionForPanel, setPendingSelectionForPanel] = useState<{
     panelId: string;
     nonce: number;
@@ -396,59 +231,54 @@ export function ReadStudio({
       .catch(() => setAnnotations([]));
   }, [activePaperId]);
 
+  const { subscribeSse } = useNetwork();
   useEffect(() => {
-    const es = new EventSource("/api/events");
-    es.onmessage = (ev) => {
-      try {
-        const msg = JSON.parse(ev.data) as {
-          type?: string;
-          payload?: {
-            paperId?: string;
-            annotation?: PaperAnnotation;
-            annotationId?: string;
-          };
+    return subscribeSse((raw) => {
+      const msg = raw as {
+        type?: string;
+        payload?: {
+          paperId?: string;
+          annotation?: PaperAnnotation;
+          annotationId?: string;
         };
-        const currentId = activePaperIdRef.current;
-        if (!currentId) {
-          return;
-        }
-        if (
-          msg.type === "reader:annotations:reloaded" &&
-          (!msg.payload?.paperId || msg.payload.paperId === currentId)
-        ) {
-          void api
-            .getAnnotations(currentId)
-            .then((res) => setAnnotations(res.annotations))
-            .catch(() => {});
-          void loadPapers(currentId);
-          return;
-        }
-        if (!msg.payload || msg.payload.paperId !== currentId) {
-          return;
-        }
-        if (msg.type === "reader:annotation:created" && msg.payload.annotation) {
-          const created = msg.payload.annotation;
-          setAnnotations((prev) =>
-            prev.some((a) => a.id === created.id) ? prev : [...prev, created],
-          );
-          void loadPapers(currentId);
-        } else if (msg.type === "reader:annotation:updated" && msg.payload.annotation) {
-          const updated = msg.payload.annotation;
-          setAnnotations((prev) =>
-            prev.map((a) => (a.id === updated.id ? updated : a)),
-          );
-        } else if (msg.type === "reader:annotation:deleted" && msg.payload.annotationId) {
-          const delId = msg.payload.annotationId;
-          setAnnotations((prev) => prev.filter((a) => a.id !== delId));
-          setActiveAnnotationId((prev) => (prev === delId ? null : prev));
-          void loadPapers(currentId);
-        }
-      } catch {
-        // ignore malformed SSE frames
+      };
+      const currentId = activePaperIdRef.current;
+      if (!currentId) {
+        return;
       }
-    };
-    return () => es.close();
-  }, []);
+      if (
+        msg.type === "reader:annotations:reloaded" &&
+        (!msg.payload?.paperId || msg.payload.paperId === currentId)
+      ) {
+        void api
+          .getAnnotations(currentId)
+          .then((res) => setAnnotations(res.annotations))
+          .catch(() => {});
+        void loadPapers(currentId);
+        return;
+      }
+      if (!msg.payload || msg.payload.paperId !== currentId) {
+        return;
+      }
+      if (msg.type === "reader:annotation:created" && msg.payload.annotation) {
+        const created = msg.payload.annotation;
+        setAnnotations((prev) =>
+          prev.some((a) => a.id === created.id) ? prev : [...prev, created],
+        );
+        void loadPapers(currentId);
+      } else if (msg.type === "reader:annotation:updated" && msg.payload.annotation) {
+        const updated = msg.payload.annotation;
+        setAnnotations((prev) =>
+          prev.map((a) => (a.id === updated.id ? updated : a)),
+        );
+      } else if (msg.type === "reader:annotation:deleted" && msg.payload.annotationId) {
+        const delId = msg.payload.annotationId;
+        setAnnotations((prev) => prev.filter((a) => a.id !== delId));
+        setActiveAnnotationId((prev) => (prev === delId ? null : prev));
+        void loadPapers(currentId);
+      }
+    });
+  }, [subscribeSse]);
 
   const activePaper = papers.find((p) => p.id === activePaperId) || null;
   const activePanel =
@@ -559,36 +389,69 @@ export function ReadStudio({
   );
 
   const handleAskPiWithContext = useCallback(
-    (opts: { prompt: string; regionImageBase64?: string; regionLabel: string }) => {
+    async (opts: PdfAskPiPayload) => {
       setRightTab("pi");
-      const paperInfo = activePaper
-        ? `Paper: "${activePaper.title}"${activePaper.bibtexKey ? ` (BibTeX key: ${activePaper.bibtexKey})` : ""}`
-        : "";
-      const fullPrompt = paperInfo ? `${paperInfo}\n\n${opts.prompt}` : opts.prompt;
+      if (isMobile) setMobileTab("chat");
+
+      const isRegion = opts.reference.kind === "region";
+      let imageBase64 = isRegion ? opts.reference.imageBase64 : undefined;
+      if (!imageBase64 && isRegion && opts.imageAsset) {
+        imageBase64 = await fetchAnnotationAssetAsDataUrl(opts.imageAsset);
+      }
+
+      const { imageBase64: _droppedImage, ...baseReference } = opts.reference;
+      const ref: ChatContextRef = {
+        ...baseReference,
+        id: `ref-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        ...(isRegion && imageBase64 ? { imageBase64 } : {}),
+        ...(activePaper
+          ? {
+              paperId: opts.reference.paperId ?? activePaper.id,
+              paperTitle: opts.reference.paperTitle ?? activePaper.title,
+              bibtexKey: opts.reference.bibtexKey ?? activePaper.bibtexKey,
+            }
+          : {}),
+      };
+
       setQueuedAsk({
-        nonce: Date.now(),
-        prompt: fullPrompt,
-        regionImageBase64: opts.regionImageBase64,
-        regionLabel: `${opts.regionLabel}${activePaper ? ` · ${activePaper.title.slice(0, 28)}` : ""}`,
+        nonce: Date.now() + Math.random(),
+        prompt: opts.prompt?.trim() ? opts.prompt : undefined,
+        references: [ref],
       });
     },
-    [activePaper],
+    [activePaper, isMobile],
   );
 
   const handleAskPiForAnnotation = useCallback(
-    (ann: PaperAnnotation) => {
-      const parts: string[] = [];
-      if (ann.text?.trim()) parts.push(`> ${ann.text.trim()}`);
-      if (hasUserComment(ann) && ann.note?.trim()) {
-        parts.push(`Note: ${ann.note.trim()}`);
+    async (ann: PaperAnnotation) => {
+      const isRegion = ann.kind === "region";
+      let imageBase64: string | undefined;
+      if (isRegion) {
+        const bounds = getAnnotationBounds(ann);
+        imageBase64 = bounds
+          ? await pdfCaptureRef.current?.(ann.page, bounds)
+          : undefined;
+        if (!imageBase64 && ann.imageAsset) {
+          imageBase64 = await fetchAnnotationAssetAsDataUrl(ann.imageAsset);
+        }
       }
-      parts.push(t("pdf.ann.askPiPrompt"));
-      handleAskPiWithContext({
-        prompt: parts.join("\n\n"),
-        regionLabel: `p.${ann.page}`,
+      await handleAskPiWithContext({
+        reference: {
+          kind: isRegion ? "region" : "annotation",
+          label: ann.anchorLabel
+            ? `p.${ann.page} · ${ann.anchorLabel}`
+            : `p.${ann.page}`,
+          location: `p.${ann.page}`,
+          page: ann.page,
+          annotationId: ann.id,
+          text: ann.text?.trim() || undefined,
+          note: hasUserComment(ann) ? ann.note?.trim() : undefined,
+          ...(isRegion && imageBase64 ? { imageBase64 } : {}),
+        },
+        ...(isRegion && ann.imageAsset ? { imageAsset: ann.imageAsset } : {}),
       });
     },
-    [handleAskPiWithContext, t],
+    [handleAskPiWithContext],
   );
 
   const dispatchRouteOrPanelAction = async (opts: {
@@ -724,7 +587,34 @@ export function ReadStudio({
       ? `/api/p/literature-hub/papers/${encodeURIComponent(activePaper.id)}/pdf`
       : null;
 
-  const paperContextForPanel: ReaderPaperContext | null = activePaper
+  // Manuscript PDFs have LaTeX source in the workspace: prefer source-backed elements
+  // (exact kinds and line ranges) over PDF-only inference. The server only returns
+  // them when the PDF is byte-identical to the SyncTeX build.
+  const [sourceElements, setSourceElements] = useState<SemanticElement[]>([]);
+  const manuscriptPdfRel =
+    activePaper?.source === "manuscript" && activePaper.hasPdf !== false
+      ? activePaper.relPath ?? null
+      : null;
+  useEffect(() => {
+    setSourceElements([]);
+    if (!manuscriptPdfRel) return;
+    let cancelled = false;
+    void api
+      .getSyncTexElementsForPdf(manuscriptPdfRel)
+      .then((res) => {
+        if (!cancelled && res.matched && res.map) {
+          setSourceElements(res.map.elements || []);
+        }
+      })
+      .catch(() => {
+        /* no source-backed elements: keep PDF-only inference */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [manuscriptPdfRel]);
+
+  const paperContextForPanel: SidePanelPaperContext | null = activePaper
     ? {
         id: activePaper.id,
         title: activePaper.title,
@@ -736,18 +626,31 @@ export function ReadStudio({
     : null;
 
   const handleCreateAnnotation = useCallback(
-    async (ann: Omit<PaperAnnotation, "id" | "paperId" | "createdAt">) => {
-      if (!activePaper) return;
-      const res = await api.createAnnotation(activePaper.id, ann);
-      setAnnotations((prev) =>
-        prev.some((a) => a.id === res.annotation.id)
-          ? prev
-          : [...prev, res.annotation],
-      );
-      setActiveAnnotationId(res.annotation.id);
-      void loadPapers(activePaper.id);
+    async (
+      ann: Omit<PaperAnnotation, "id" | "paperId" | "createdAt">,
+    ): Promise<PaperAnnotation | undefined> => {
+      if (!activePaper) return undefined;
+      try {
+        const res = await api.createAnnotation(activePaper.id, ann);
+        setAnnotations((prev) =>
+          prev.some((a) => a.id === res.annotation.id)
+            ? prev
+            : [...prev, res.annotation],
+        );
+        setActiveAnnotationId(res.annotation.id);
+        void loadPapers(activePaper.id);
+        return res.annotation;
+      } catch (err) {
+        showToast(
+          false,
+          t("read.actionFailed", {
+            error: err instanceof Error ? err.message : String(err),
+          }),
+        );
+        throw err;
+      }
     },
-    [activePaper],
+    [activePaper, showToast, t],
   );
 
   const handleAnnotationAction = useCallback(
@@ -758,19 +661,45 @@ export function ReadStudio({
       action: { kind: "route" | "panel"; route?: string; panelId?: string };
       annotation: PaperAnnotation;
     }) => {
-      void dispatchRouteOrPanelAction({
-        kind: action.kind,
-        route: action.route,
-        panelId: action.panelId,
-        payload: {
-          paperId: activePaper?.id ?? null,
-          paperTitle: activePaper?.title ?? "",
-          bibtexKey: activePaper?.bibtexKey ?? "",
-          annotation,
-        },
-      });
+      void (async () => {
+        let imageBase64: string | undefined;
+        if (action.kind === "panel") {
+          if (action.panelId) {
+            setRightTab(action.panelId);
+            if (isMobile) setMobileTab("chat");
+          }
+          if (annotation.kind === "region") {
+            if (annotation.imageAsset) {
+              imageBase64 = await fetchAnnotationAssetAsDataUrl(
+                annotation.imageAsset,
+              );
+            }
+            if (!imageBase64) {
+              const bounds = getAnnotationBounds(annotation);
+              if (bounds) {
+                imageBase64 = await pdfCaptureRef.current?.(
+                  annotation.page,
+                  bounds,
+                );
+              }
+            }
+          }
+        }
+        await dispatchRouteOrPanelAction({
+          kind: action.kind,
+          route: action.route,
+          panelId: action.panelId,
+          payload: {
+            paperId: activePaper?.id ?? null,
+            paperTitle: activePaper?.title ?? "",
+            bibtexKey: activePaper?.bibtexKey ?? "",
+            annotation,
+            ...(imageBase64 ? { imageBase64 } : {}),
+          },
+        });
+      })();
     },
-    [activePaper, dispatchRouteOrPanelAction],
+    [activePaper, dispatchRouteOrPanelAction, isMobile],
   );
 
   const handleRegionAction = useCallback(
@@ -780,6 +709,7 @@ export function ReadStudio({
       rect,
       imageBase64,
       label,
+      text,
       inputText,
     }: {
       action: ReaderActionContribution;
@@ -787,15 +717,20 @@ export function ReadStudio({
       rect: { x: number; y: number; width: number; height: number };
       imageBase64: string;
       label: string;
+      text?: string;
       inputText?: string;
     }) => {
       if (action.kind === "ask-pi") {
-        handleAskPiWithContext({
-          prompt: action.promptTemplate || "",
-          regionImageBase64: imageBase64,
-          regionLabel: label,
+        void handleAskPiWithContext({
+          prompt: action.promptTemplate || undefined,
+          reference: {
+            kind: text?.trim() ? "selection" : "page",
+            label,
+            location: `p.${page}`,
+            page,
+            text: text?.trim() || undefined,
+          },
         });
-        if (isMobile) setMobileTab("chat");
         return;
       }
       void dispatchRouteOrPanelAction({
@@ -808,21 +743,21 @@ export function ReadStudio({
           bibtexKey: activePaper?.bibtexKey ?? "",
           page,
           rect,
-          imageBase64,
+          imageBase64: action.includeImage === false ? "" : imageBase64,
           label,
+          text: text ?? "",
           content: inputText ?? "",
         },
       });
     },
-    [activePaper, dispatchRouteOrPanelAction, handleAskPiWithContext, isMobile],
+    [activePaper, dispatchRouteOrPanelAction, handleAskPiWithContext],
   );
 
   const handleAskPiWithContextUnified = useCallback(
-    (opts: { prompt: string; regionImageBase64?: string; regionLabel: string }) => {
-      handleAskPiWithContext(opts);
-      if (isMobile) setMobileTab("chat");
+    (opts: PdfAskPiPayload) => {
+      void handleAskPiWithContext(opts);
     },
-    [handleAskPiWithContext, isMobile],
+    [handleAskPiWithContext],
   );
 
   const handleSelectAnnotation = useCallback(
@@ -869,10 +804,25 @@ export function ReadStudio({
 
   const handleAskPiFromComments = useCallback(
     (ann: PaperAnnotation) => {
-      handleAskPiForAnnotation(ann);
-      setRightTab("pi");
+      void handleAskPiForAnnotation(ann);
     },
     [handleAskPiForAnnotation],
+  );
+
+  const handleNavigateReference = useCallback(
+    (ref: ChatContextRef) => {
+      if (ref.annotationId) {
+        const matched = annotations.find((a) => a.id === ref.annotationId);
+        if (matched) {
+          handleSelectAnnotation(matched, true);
+          return;
+        }
+      }
+      if (typeof ref.page === "number") {
+        handleJumpPage(ref.page, ref.paperId);
+      }
+    },
+    [annotations, handleJumpPage, handleSelectAnnotation],
   );
 
   const piActiveContextLabel = activePaper
@@ -934,6 +884,7 @@ export function ReadStudio({
           <PdfViewer
             mode="reader"
             pdfUrl={readerPdfUrl}
+            sourceElements={sourceElements}
             emptyLabel={t("read.pdfEmpty")}
             annotations={annotations}
             activeAnnotationId={activeAnnotationId}
@@ -951,6 +902,7 @@ export function ReadStudio({
             onDeleteAnnotationReply={handleDeleteAnnotationReply}
             onDeleteAnnotation={handleDeleteAnnotation}
             onAskPiWithContext={handleAskPiWithContextUnified}
+            captureSnapshotRef={pdfCaptureRef}
             onAnnotationAction={handleAnnotationAction}
             onRegionAction={handleRegionAction}
           />
@@ -1025,6 +977,8 @@ export function ReadStudio({
               activeContextFiles={["references.bib", "sections/02-related.tex"]}
               activeTexFile="sections/02-related.tex"
               queuedAsk={queuedAsk}
+              onQueuedAskConsumed={() => setQueuedAsk(null)}
+              onNavigateReference={handleNavigateReference}
               onInsertIntoFile={handleInsertIntoFileFromPi}
               onOpenModelsSettings={onOpenModelsSettings}
               onOpenLoginModal={onOpenLoginModal}
@@ -1048,6 +1002,7 @@ export function ReadStudio({
                 }
                 onHoverAnnotation={setHoveredAnnotationId}
                 onCreatePageComment={handleCreatePageComment}
+                onCreateAnnotation={handleCreateAnnotation}
                 onUpdateAnnotation={handleUpdateAnnotation}
                 onAddReply={handleAddAnnotationReply}
                 onDeleteReply={handleDeleteAnnotationReply}
@@ -1063,7 +1018,7 @@ export function ReadStudio({
 
           {activePanel && (
             <div className="flex-1 min-h-0 flex flex-col">
-              <ReaderPanelIframe
+              <SidePanelIframe
                 panel={activePanel}
                 paper={paperContextForPanel}
                 pendingSelection={pendingSelectionForPanel}
@@ -1421,6 +1376,7 @@ export function ReadStudio({
         <PdfViewer
           mode="reader"
           pdfUrl={readerPdfUrl}
+          sourceElements={sourceElements}
           emptyLabel={t("read.pdfEmpty")}
           annotations={annotations}
           activeAnnotationId={activeAnnotationId}
@@ -1438,6 +1394,7 @@ export function ReadStudio({
           onDeleteAnnotationReply={handleDeleteAnnotationReply}
           onDeleteAnnotation={handleDeleteAnnotation}
           onAskPiWithContext={handleAskPiWithContextUnified}
+          captureSnapshotRef={pdfCaptureRef}
           onAnnotationAction={handleAnnotationAction}
           onRegionAction={handleRegionAction}
         />
@@ -1512,6 +1469,8 @@ export function ReadStudio({
             activeContextFiles={["references.bib", "sections/02-related.tex"]}
             activeTexFile="sections/02-related.tex"
             queuedAsk={queuedAsk}
+            onQueuedAskConsumed={() => setQueuedAsk(null)}
+            onNavigateReference={handleNavigateReference}
             onInsertIntoFile={handleInsertIntoFileFromPi}
             onOpenModelsSettings={onOpenModelsSettings}
             onOpenLoginModal={onOpenLoginModal}
@@ -1535,6 +1494,7 @@ export function ReadStudio({
               }
               onHoverAnnotation={setHoveredAnnotationId}
               onCreatePageComment={handleCreatePageComment}
+              onCreateAnnotation={handleCreateAnnotation}
               onUpdateAnnotation={handleUpdateAnnotation}
               onAddReply={handleAddAnnotationReply}
               onDeleteReply={handleDeleteAnnotationReply}
@@ -1550,7 +1510,7 @@ export function ReadStudio({
 
         {activePanel && (
           <div className="flex-1 min-h-0 flex flex-col">
-            <ReaderPanelIframe
+            <SidePanelIframe
               panel={activePanel}
               paper={paperContextForPanel}
               pendingSelection={pendingSelectionForPanel}

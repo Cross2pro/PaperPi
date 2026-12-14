@@ -27,7 +27,9 @@ import {
   type AuthType,
   type Context,
   type ImageContent,
+  type Message,
   type Model,
+  type ModelThinkingLevel,
   type TextContent,
 } from "@earendil-works/pi-ai";
 import type { ConfigStore } from "./config.ts";
@@ -40,6 +42,41 @@ import {
 } from "./http-proxy.ts";
 import type { PluginHost } from "./plugin-host.ts";
 import type { SkillsService } from "./skills.ts";
+import {
+  buildChatTurnPrompt,
+  deriveAutoSessionName,
+  extractBase64Image,
+  extractCleanSessionPreview,
+  formatInlineRefsForDisplay,
+  isDefaultSessionName,
+  type ChatContextRefInput,
+  type StoredUserMessageMeta,
+} from "./pi-chat-context.ts";
+import type {
+  PiCustomModelSource,
+  PiHarnessAgentOptions,
+  PiHarnessAgentResult,
+  PiHarnessAgentToolCall,
+  PiHarnessApiProtocol,
+  PiHarnessCompleteOptions,
+  PiHarnessCompleteResult,
+  PiHarnessStatus,
+  PiImageInput,
+  PiModelTarget,
+} from "../sdk/index.ts";
+
+export type ChatContextRef = ChatContextRefInput;
+
+const VALID_HARNESS_APIS = new Set<PiHarnessApiProtocol>([
+  "openai-completions",
+  "openai-responses",
+  "anthropic-messages",
+  "google-generative-ai",
+]);
+
+function escapePiConfigLiteral(secret: string): string {
+  return secret.replace(/\$/g, "$$$$").replace(/^!/, "$!");
+}
 
 export type PiThinkingLevel =
   | "off"
@@ -260,6 +297,8 @@ export interface RenderedChatMessage {
   role: "user" | "assistant";
   text: string;
   imagePreview?: string;
+  images?: string[];
+  references?: ChatContextRefInput[];
   toolCalls?: Array<{
     id: string;
     name: string;
@@ -311,6 +350,10 @@ export class PiRuntime {
     const ws = this.config.getWorkspaceRoot();
     if (!ws) return null;
     return path.join(ws, ".paperpi", "sessions");
+  }
+
+  private resolveSessionsDir(): string {
+    return this.getSessionsDir() || path.join(getAgentDir(), "paperpi-sessions");
   }
 
   resetRuntimeCache(): void {
@@ -824,87 +867,125 @@ export class PiRuntime {
     };
   }
 
-  async testConnection(opts?: {
-    providerId?: string;
-    modelId?: string;
-  }): Promise<{
-    ok: boolean;
-    message: string;
-    latencyMs?: number;
-  }> {
-    const mr = await this.getModelRuntime();
-    const active = this.resolveActiveSelection(mr);
-    const providerId = opts?.providerId?.trim() || active.providerId;
-    const modelId =
-      opts?.modelId?.trim() ||
-      (opts?.providerId?.trim()
-        ? this.pickPreferredModelForProvider(mr, providerId) || active.modelId
-        : active.modelId);
-    const model = this.resolveModelObject(mr, providerId, modelId);
-
-    if (!model) {
-      return {
-        ok: false,
-        message: `Model "${modelId}" not found under provider "${providerId}".`,
-      };
-    }
-
-    if (!(await this.hasAuthForModel(mr, model))) {
-      return {
-        ok: false,
-        message: `Provider "${providerId}" has no configured credential in Pi (${getAgentDir()}).`,
-      };
-    }
-
-    const started = Date.now();
-    try {
-      const ctx: Context = {
-        systemPrompt: "Reply with the single word OK.",
-        messages: [{ role: "user", content: "Ping", timestamp: Date.now() }],
-      };
-      const res: AssistantMessage = await mr.completeSimple(model, ctx, {
-        maxTokens: 16,
+  private normalizeHarnessImages(images?: PiImageInput[]): ImageContent[] {
+    if (!images || images.length === 0) return [];
+    const out: ImageContent[] = [];
+    for (const img of images) {
+      if (!img?.data || typeof img.data !== "string") continue;
+      const parsed = extractBase64Image(img.data);
+      if (!parsed) continue;
+      out.push({
+        type: "image",
+        mimeType: img.mimeType?.trim() || parsed.mimeType || "image/png",
+        data: parsed.data,
       });
-      if (res.stopReason === "error") {
-        return {
-          ok: false,
-          message: res.errorMessage || "Provider returned an error.",
-        };
-      }
-      const text = res.content
-        .filter((c): c is TextContent => c.type === "text")
-        .map((c) => c.text)
-        .join("")
-        .trim();
-      return {
-        ok: true,
-        latencyMs: Date.now() - started,
-        message: `Connected to ${providerId}/${model.id} (${text || "OK"})`,
-      };
-    } catch (err) {
-      return {
-        ok: false,
-        message: err instanceof Error ? err.message : String(err),
-      };
     }
+    return out;
   }
 
-  async streamCompletion(opts: {
-    systemPrompt: string;
-    userPrompt: string;
-    modelOverride?: string;
-    onDelta?: (delta: string, full: string) => void;
-    signal?: AbortSignal;
-  }): Promise<{
-    ok: boolean;
-    text?: string;
-    errorCode?: string;
-    errorMessage?: string;
-  }> {
+  private async resolveHarnessTarget(target?: PiModelTarget): Promise<
+    | {
+        ok: true;
+        mr: ModelRuntime;
+        model: Model<Api>;
+        providerId: string;
+        modelId: string;
+      }
+    | {
+        ok: false;
+        errorCode: string;
+        errorMessage: string;
+      }
+  > {
+    if (target?.mode === "custom" || target?.customSource) {
+      const cs = target.customSource;
+      const rawUrl = cs?.baseUrl?.trim() || "";
+      const modelId = cs?.modelId?.trim() || "";
+      const api: PiHarnessApiProtocol = cs?.api || "openai-completions";
+      if (!cs || !rawUrl || !modelId || !VALID_HARNESS_APIS.has(api)) {
+        return {
+          ok: false,
+          errorCode: "INVALID_CUSTOM_SOURCE",
+          errorMessage:
+            "Custom model source requires valid `api`, `baseUrl`, and `modelId`.",
+        };
+      }
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(rawUrl);
+      } catch {
+        return {
+          ok: false,
+          errorCode: "INVALID_CUSTOM_SOURCE",
+          errorMessage: `Invalid custom model baseUrl: "${rawUrl}".`,
+        };
+      }
+      if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+        return {
+          ok: false,
+          errorCode: "INVALID_CUSTOM_SOURCE",
+          errorMessage: `Unsupported custom model baseUrl protocol: "${parsedUrl.protocol}".`,
+        };
+      }
+
+      const rawId = (cs.id || "source")
+        .trim()
+        .replace(/[^a-zA-Z0-9._-]+/g, "-");
+      const providerId = rawId.startsWith("custom:")
+        ? rawId
+        : `custom:${rawId || "source"}`;
+      const mr = await ModelRuntime.create({
+        allowModelNetwork: false,
+        refreshOnCreate: false,
+      });
+      const resolvedBaseUrl = rawUrl.replace(/\/+$/, "");
+      mr.registerProvider(providerId, {
+        name: cs.name?.trim() || "Custom Model Source",
+        baseUrl: resolvedBaseUrl,
+        api,
+        apiKey: escapePiConfigLiteral(cs.apiKey?.trim() || "paperpi-local-no-key"),
+        ...(cs.headers && Object.keys(cs.headers).length > 0
+          ? { headers: cs.headers }
+          : {}),
+        models: [
+          {
+            id: modelId,
+            name: modelId,
+            api,
+            baseUrl: resolvedBaseUrl,
+            reasoning:
+              cs.reasoning !== undefined
+                ? Boolean(cs.reasoning)
+                : /(?:^|\/)(?:o1|o3|o4|gpt-5|claude-(?:3-7|sonnet-4|opus-4|haiku-4)|gemini-(?:2\.5|3)|deepseek-(?:r1|reasoner|v3\.2)|qwq|qwen3|glm-(?:4\.5|4\.6|z1)|kimi-k2)/i.test(
+                    modelId.trim(),
+                  ),
+            input: cs.vision === false ? ["text"] : ["text", "image"],
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            contextWindow: cs.contextWindow ?? 128_000,
+            maxTokens: cs.maxTokens ?? 16_384,
+          },
+        ],
+      });
+      await mr.refresh({ allowNetwork: false });
+      const model = this.resolveModelObject(mr, providerId, modelId);
+      if (!model) {
+        return {
+          ok: false,
+          errorCode: "INVALID_CUSTOM_SOURCE",
+          errorMessage: `Could not initialize custom model "${modelId}".`,
+        };
+      }
+      return { ok: true, mr, model, providerId, modelId: model.id };
+    }
+
     const mr = await this.getModelRuntime();
     const active = this.resolveActiveSelection(mr);
-    const providerId = active.providerId;
-    const modelId = opts.modelOverride || active.modelId;
+    const providerId = target?.providerId?.trim() || active.providerId;
+    const modelId =
+      target?.modelId?.trim() ||
+      (target?.providerId?.trim()
+        ? this.pickPreferredModelForProvider(mr, providerId) || active.modelId
+        : active.modelId);
     const model = this.resolveModelObject(mr, providerId, modelId);
 
     if (!model) {
@@ -923,15 +1004,239 @@ export class PiRuntime {
       };
     }
 
+    return { ok: true, mr, model, providerId, modelId: model.id };
+  }
+
+  private buildPluginTools(piExtensionToolNames: Set<string>): ToolDefinition[] {
+    return this.pluginHost
+      .getActiveTools()
+      .filter(({ tool }) => !piExtensionToolNames.has(tool.name))
+      .map(({ tool, ctx }) => ({
+        name: tool.name,
+        label: tool.label || tool.name,
+        description: tool.description,
+        promptSnippet: tool.description,
+        parameters: Type.Unsafe<Record<string, unknown>>(tool.parameters),
+        async execute(_toolCallId, args) {
+          const result = await tool.execute(
+            (args && typeof args === "object" ? args : {}) as Record<string, unknown>,
+            ctx,
+          );
+          const text =
+            typeof result === "string" ? result : JSON.stringify(result, null, 2);
+          return {
+            content: [{ type: "text", text }],
+            details: result,
+          };
+        },
+      }));
+  }
+
+  async getHarnessStatus(): Promise<PiHarnessStatus> {
+    const status = await this.getStatus();
+    return {
+      ready: status.ready,
+      activeProvider: status.activeProvider,
+      activeModel: status.activeModel,
+      thinkingLevel: status.thinkingLevel,
+      providers: status.providers.map((p) => ({
+        id: p.id,
+        name: p.name,
+        configured: p.configured,
+        api: p.api,
+        baseUrl: p.baseUrl,
+        authSource: p.authSource,
+        models: p.models.map((m) => ({
+          id: m.id,
+          name: m.name,
+          reasoning: m.reasoning,
+          vision: m.vision,
+          contextWindow: m.contextWindow,
+        })),
+      })),
+    };
+  }
+
+  async testConnection(opts?: {
+    providerId?: string;
+    modelId?: string;
+    customSource?: PiCustomModelSource;
+  }): Promise<{
+    ok: boolean;
+    message: string;
+    providerId?: string;
+    modelId?: string;
+    latencyMs?: number;
+  }> {
+    const target: PiModelTarget | undefined = opts?.customSource
+      ? { mode: "custom", customSource: opts.customSource }
+      : opts?.providerId || opts?.modelId
+        ? {
+            mode: opts?.providerId ? "provider" : "default",
+            providerId: opts?.providerId,
+            modelId: opts?.modelId,
+          }
+        : undefined;
+    const resolved = await this.resolveHarnessTarget(target);
+    if (!resolved.ok) {
+      return {
+        ok: false,
+        message: resolved.errorMessage,
+        providerId: opts?.providerId,
+        modelId: opts?.modelId,
+      };
+    }
+
+    const { mr, model, providerId } = resolved;
+    const started = Date.now();
+    try {
+      const ctx: Context = {
+        systemPrompt: "Reply with the single word OK.",
+        messages: [{ role: "user", content: "Ping", timestamp: Date.now() }],
+      };
+      const res: AssistantMessage = await mr.completeSimple(model, ctx, {
+        maxTokens: 16,
+      });
+      if (res.stopReason === "error") {
+        return {
+          ok: false,
+          providerId,
+          modelId: model.id,
+          message: res.errorMessage || "Provider returned an error.",
+        };
+      }
+      const text = res.content
+        .filter((c): c is TextContent => c.type === "text")
+        .map((c) => c.text)
+        .join("")
+        .trim();
+      return {
+        ok: true,
+        providerId,
+        modelId: model.id,
+        latencyMs: Date.now() - started,
+        message: `Connected to ${providerId}/${model.id} (${text || "OK"})`,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        providerId,
+        modelId: model.id,
+        message: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+
+  async harnessComplete(
+    opts: PiHarnessCompleteOptions,
+  ): Promise<PiHarnessCompleteResult> {
+    const effectiveTarget: PiModelTarget | undefined = opts.target
+      ? opts.target
+      : opts.providerId || opts.modelId || opts.modelOverride
+        ? {
+            mode: opts.providerId ? "provider" : "default",
+            providerId: opts.providerId,
+            modelId: opts.modelId || opts.modelOverride,
+          }
+        : undefined;
+
+    const resolved = await this.resolveHarnessTarget(effectiveTarget);
+    if (!resolved.ok) {
+      return {
+        ok: false,
+        errorCode: resolved.errorCode,
+        errorMessage: resolved.errorMessage,
+      };
+    }
+
+    const { mr, model, providerId } = resolved;
+    const messages: Message[] = [];
+    if (opts.messages && opts.messages.length > 0) {
+      for (const m of opts.messages) {
+        if (m.role === "assistant") {
+          messages.push({
+            role: "assistant",
+            content: [{ type: "text", text: m.content }],
+            api: model.api,
+            provider: model.provider,
+            model: model.id,
+            usage: {
+              input: 0,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: 0,
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+            },
+            stopReason: "stop",
+            timestamp: Date.now(),
+          });
+        } else {
+          const imgs = this.normalizeHarnessImages(m.images);
+          messages.push({
+            role: "user",
+            content:
+              imgs.length > 0
+                ? [{ type: "text", text: m.content }, ...imgs]
+                : m.content,
+            timestamp: Date.now(),
+          });
+        }
+      }
+    } else {
+      const imgs = this.normalizeHarnessImages(opts.images);
+      const userText = opts.userPrompt ?? "";
+      messages.push({
+        role: "user",
+        content:
+          imgs.length > 0
+            ? [{ type: "text", text: userText }, ...imgs]
+            : userText,
+        timestamp: Date.now(),
+      });
+    }
+
     const context: Context = {
-      systemPrompt: opts.systemPrompt,
-      messages: [{ role: "user", content: opts.userPrompt, timestamp: Date.now() }],
+      ...(opts.systemPrompt ? { systemPrompt: opts.systemPrompt } : {}),
+      messages,
     };
 
+    const reasoning: Exclude<ModelThinkingLevel, "off"> | undefined =
+      opts.thinkingLevel && opts.thinkingLevel !== "off"
+        ? (opts.thinkingLevel as Exclude<ModelThinkingLevel, "off">)
+        : undefined;
+
+    let effectiveModel = model;
+    if (
+      opts.thinkingLevel === "off" &&
+      model.reasoning &&
+      model.api === "openai-completions" &&
+      model.thinkingLevelMap?.off === undefined
+    ) {
+      const lowerId = model.id.toLowerCase();
+      const offEffort = /gpt-5\.[1-9]|gemini-2\.5-flash|gemini-3/.test(lowerId)
+        ? "none"
+        : /(?:^|\/)(?:gpt-5(?:-|$)|o1|o3|o4|gemini-2\.5-pro)/.test(lowerId)
+          ? "minimal"
+          : undefined;
+      if (offEffort) {
+        effectiveModel = {
+          ...model,
+          thinkingLevelMap: { ...model.thinkingLevelMap, off: offEffort },
+        };
+      }
+    }
+
+    const started = Date.now();
     let full = "";
     try {
-      const eventStream = mr.streamSimple(model, context, {
+      const eventStream = mr.streamSimple(effectiveModel, context, {
         signal: opts.signal,
+        ...(typeof opts.maxTokens === "number" ? { maxTokens: opts.maxTokens } : {}),
+        ...(typeof opts.temperature === "number"
+          ? { temperature: opts.temperature }
+          : {}),
+        ...(reasoning ? { reasoning } : {}),
       });
 
       for await (const ev of eventStream) {
@@ -941,18 +1246,247 @@ export class PiRuntime {
         } else if (ev.type === "error") {
           return {
             ok: false,
+            providerId,
+            modelId: model.id,
+            api: model.api,
+            latencyMs: Date.now() - started,
             errorCode: "PROVIDER_ERROR",
             errorMessage: ev.error.errorMessage || "Completion stream failed.",
           };
         }
       }
-      return { ok: true, text: full };
+      return {
+        ok: true,
+        text: full,
+        providerId,
+        modelId: model.id,
+        api: model.api,
+        latencyMs: Date.now() - started,
+      };
     } catch (err) {
       return {
         ok: false,
+        providerId,
+        modelId: model.id,
+        api: model.api,
+        latencyMs: Date.now() - started,
         errorCode: "STREAM_ERROR",
         errorMessage: err instanceof Error ? err.message : String(err),
       };
+    }
+  }
+
+  async streamCompletion(opts: {
+    systemPrompt: string;
+    userPrompt: string;
+    modelOverride?: string;
+    providerId?: string;
+    customSource?: PiCustomModelSource;
+    images?: PiImageInput[];
+    maxTokens?: number;
+    temperature?: number;
+    onDelta?: (delta: string, full: string) => void;
+    signal?: AbortSignal;
+  }): Promise<{
+    ok: boolean;
+    text?: string;
+    providerId?: string;
+    modelId?: string;
+    api?: string;
+    latencyMs?: number;
+    errorCode?: string;
+    errorMessage?: string;
+  }> {
+    return this.harnessComplete({
+      systemPrompt: opts.systemPrompt,
+      userPrompt: opts.userPrompt,
+      images: opts.images,
+      maxTokens: opts.maxTokens,
+      temperature: opts.temperature,
+      onDelta: opts.onDelta,
+      signal: opts.signal,
+      target: opts.customSource
+        ? { mode: "custom", customSource: opts.customSource }
+        : opts.providerId || opts.modelOverride
+          ? {
+              mode: opts.providerId ? "provider" : "default",
+              providerId: opts.providerId,
+              modelId: opts.modelOverride,
+            }
+          : undefined,
+    });
+  }
+
+  async harnessRunAgent(opts: PiHarnessAgentOptions): Promise<PiHarnessAgentResult> {
+    const resolved = await this.resolveHarnessTarget(opts.target);
+    if (!resolved.ok) {
+      return {
+        ok: false,
+        errorCode: resolved.errorCode,
+        errorMessage: resolved.errorMessage,
+      };
+    }
+
+    const { mr, model, providerId } = resolved;
+    const effectiveCwd = this.getEffectiveCwd();
+    const ws = this.config.getWorkspaceRoot();
+    const agentDir = getAgentDir();
+
+    const skill =
+      opts.skillId && ws
+        ? await this.skills.getSkill(ws, opts.skillId).catch(() => null)
+        : null;
+
+    const systemParts = [
+      `You are PaperPi's Pi Agent Harness operating inside "${path.basename(effectiveCwd)}".`,
+    ];
+    if (skill?.enabled && skill.content) {
+      systemParts.push(`\n## Active Skill (${skill.name})\n${skill.content}`);
+    }
+    if (opts.systemPromptAddon?.trim()) {
+      systemParts.push(opts.systemPromptAddon.trim());
+    }
+
+    const usePluginTools = Boolean(opts.includePluginTools);
+    const activePiFactories = usePluginTools
+      ? this.pluginHost.getActivePiExtensionFactories()
+      : [];
+    const piExtensionToolNames = usePluginTools
+      ? this.pluginHost.getPiExtensionToolNames()
+      : new Set<string>();
+
+    const loader = new DefaultResourceLoader({
+      cwd: effectiveCwd,
+      agentDir,
+      noPromptTemplates: true,
+      noThemes: true,
+      noSkills: true,
+      extensionFactories: activePiFactories,
+      noExtensions: true,
+      appendSystemPrompt: [systemParts.join("\n")],
+    });
+    await loader.reload();
+
+    const customTools = usePluginTools
+      ? this.buildPluginTools(piExtensionToolNames)
+      : [];
+    const builtinTools = opts.tools ?? ["read", "grep", "find", "ls"];
+    const noTools =
+      builtinTools.length === 0
+        ? usePluginTools
+          ? ("builtin" as const)
+          : ("all" as const)
+        : undefined;
+
+    const thinkingLevel =
+      (opts.thinkingLevel as ThinkingLevel | undefined) ??
+      this.createSettingsManager().getDefaultThinkingLevel();
+
+    const { session } = await createAgentSession({
+      cwd: effectiveCwd,
+      agentDir,
+      modelRuntime: mr,
+      model,
+      thinkingLevel,
+      ...(builtinTools.length > 0 ? { tools: builtinTools } : {}),
+      ...(noTools ? { noTools } : {}),
+      customTools,
+      resourceLoader: loader,
+      sessionManager: SessionManager.inMemory(effectiveCwd),
+      settingsManager: SettingsManager.inMemory(),
+    });
+
+    const toolCallsById = new Map<string, PiHarnessAgentToolCall>();
+    const toolOrder: string[] = [];
+    let fullText = "";
+    const started = Date.now();
+
+    const onAbort = () => {
+      void session.abort();
+    };
+    opts.signal?.addEventListener("abort", onAbort);
+
+    const unsub = session.subscribe((ev: AgentSessionEvent) => {
+      if (
+        ev.type === "message_update" &&
+        ev.assistantMessageEvent.type === "text_delta"
+      ) {
+        fullText += ev.assistantMessageEvent.delta;
+        opts.onDelta?.(ev.assistantMessageEvent.delta, fullText);
+      } else if (ev.type === "tool_execution_start") {
+        toolOrder.push(ev.toolCallId);
+        toolCallsById.set(ev.toolCallId, {
+          id: ev.toolCallId,
+          name: ev.toolName,
+          args: ev.args,
+        });
+        opts.onToolStart?.({
+          toolCallId: ev.toolCallId,
+          toolName: ev.toolName,
+          args: ev.args,
+        });
+      } else if (ev.type === "tool_execution_end") {
+        const resultStr =
+          typeof ev.result === "string"
+            ? ev.result
+            : ev.result !== undefined
+              ? JSON.stringify(ev.result, null, 2)
+              : undefined;
+        const prev = toolCallsById.get(ev.toolCallId) || {
+          id: ev.toolCallId,
+          name: ev.toolName,
+          args: {},
+        };
+        if (!toolCallsById.has(ev.toolCallId)) {
+          toolOrder.push(ev.toolCallId);
+        }
+        toolCallsById.set(ev.toolCallId, {
+          ...prev,
+          result: resultStr,
+          isError: Boolean(ev.isError),
+          durationMs: typeof ev.durationMs === "number" ? ev.durationMs : undefined,
+        });
+        opts.onToolEnd?.({
+          toolCallId: ev.toolCallId,
+          toolName: ev.toolName,
+          isError: Boolean(ev.isError),
+          durationMs: typeof ev.durationMs === "number" ? ev.durationMs : undefined,
+          result: resultStr,
+        });
+      }
+    });
+
+    const normalizedImgs = this.normalizeHarnessImages(opts.images);
+    try {
+      await session.prompt(opts.prompt, {
+        images: normalizedImgs.length > 0 ? normalizedImgs : undefined,
+      });
+      const replyText = session.getLastAssistantText() ?? fullText;
+      return {
+        ok: true,
+        text: replyText,
+        toolCalls: toolOrder
+          .map((id) => toolCallsById.get(id))
+          .filter((tc): tc is PiHarnessAgentToolCall => Boolean(tc)),
+        providerId,
+        modelId: model.id,
+        api: model.api,
+        latencyMs: Date.now() - started,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        providerId,
+        modelId: model.id,
+        api: model.api,
+        latencyMs: Date.now() - started,
+        errorCode: "AGENT_ERROR",
+        errorMessage: err instanceof Error ? err.message : String(err),
+      };
+    } finally {
+      opts.signal?.removeEventListener("abort", onAbort);
+      unsub();
+      session.dispose();
     }
   }
 
@@ -1088,8 +1622,7 @@ export class PiRuntime {
 
   private getOrOpenSessionManager(sessionId?: string): SessionManager {
     const ws = this.getEffectiveCwd();
-    const sessionsDir =
-      this.getSessionsDir() || path.join(getAgentDir(), "paperpi-sessions");
+    const sessionsDir = this.resolveSessionsDir();
     fs.mkdirSync(sessionsDir, { recursive: true });
 
     if (sessionId && this.activeSessions.has(sessionId)) {
@@ -1139,13 +1672,32 @@ export class PiRuntime {
       }
     }
 
+    const metaByTargetId = new Map<string, StoredUserMessageMeta>();
+    for (const entry of entries) {
+      if (
+        entry.type === "custom" &&
+        entry.customType === "paperpi:message-meta" &&
+        entry.data &&
+        typeof entry.data === "object"
+      ) {
+        const meta = entry.data as Partial<StoredUserMessageMeta>;
+        if (typeof meta.targetEntryId === "string") {
+          metaByTargetId.set(meta.targetEntryId, {
+            targetEntryId: meta.targetEntryId,
+            displayText: typeof meta.displayText === "string" ? meta.displayText : "",
+            references: Array.isArray(meta.references) ? meta.references : [],
+          });
+        }
+      }
+    }
+
     const messages: RenderedChatMessage[] = [];
     for (const entry of sm.buildContextEntries()) {
       if (entry.type !== "message") continue;
       const msg = entry.message;
       if (msg.role === "user") {
         let text = "";
-        let imagePreview: string | undefined;
+        let images: string[] = [];
         if (typeof msg.content === "string") {
           text = msg.content;
         } else if (Array.isArray(msg.content)) {
@@ -1153,9 +1705,21 @@ export class PiRuntime {
             .filter((c): c is TextContent => c.type === "text")
             .map((c) => c.text)
             .join("\n");
-          const img = msg.content.find((c): c is ImageContent => c.type === "image");
-          if (img) {
-            imagePreview = `data:${img.mimeType};base64,${img.data}`;
+          images = msg.content
+            .filter((c): c is ImageContent => c.type === "image")
+            .map((img) => `data:${img.mimeType};base64,${img.data}`);
+        }
+        const meta = metaByTargetId.get(entry.id);
+        let references: ChatContextRefInput[] | undefined;
+        if (meta) {
+          text = meta.displayText;
+          if (meta.references.length > 0) {
+            references = meta.references.map(({ imageIndex, ...rest }) => ({
+              ...rest,
+              ...(typeof imageIndex === "number" && images[imageIndex]
+                ? { imageBase64: images[imageIndex] }
+                : {}),
+            }));
           }
         }
         messages.push({
@@ -1163,7 +1727,9 @@ export class PiRuntime {
           parentId: entry.parentId,
           role: "user",
           text,
-          imagePreview,
+          imagePreview: images[0],
+          ...(images.length > 0 ? { images } : {}),
+          ...(references && references.length > 0 ? { references } : {}),
           timestamp: msg.timestamp,
         });
       } else if (msg.role === "assistant") {
@@ -1221,15 +1787,25 @@ export class PiRuntime {
       );
       let preview = "New branch";
       if (firstUser && firstUser.type === "message" && "content" in firstUser.message) {
-        const c = firstUser.message.content;
-        preview =
-          typeof c === "string"
-            ? c.slice(0, 48)
-            : c
-                .filter((x): x is TextContent => x.type === "text")
-                .map((x: TextContent) => x.text)
-                .join(" ")
-                .slice(0, 48);
+        const userMeta = metaByTargetId.get(firstUser.id);
+        if (userMeta) {
+          const display = formatInlineRefsForDisplay(
+            userMeta.displayText,
+            userMeta.references,
+          ).trim();
+          const refLabel = userMeta.references[0]?.label || "";
+          preview = (display || refLabel || "New branch").slice(0, 48);
+        } else {
+          const c = firstUser.message.content;
+          const rawPreview =
+            typeof c === "string"
+              ? c
+              : c
+                  .filter((x): x is TextContent => x.type === "text")
+                  .map((x: TextContent) => x.text)
+                  .join(" ");
+          preview = extractCleanSessionPreview(rawPreview).slice(0, 48) || "New branch";
+        }
       }
       const isActive =
         activeLeafId === leaf.id ||
@@ -1267,7 +1843,7 @@ export class PiRuntime {
     Array<{ id: string; name: string; messageCount: number; modified: string; preview: string }>
   > {
     const ws = this.getEffectiveCwd();
-    const sessionsDir = this.getSessionsDir();
+    const sessionsDir = this.resolveSessionsDir();
     const persisted =
       sessionsDir && fs.existsSync(sessionsDir)
         ? await SessionManager.list(ws, sessionsDir)
@@ -1279,12 +1855,22 @@ export class PiRuntime {
     >();
 
     for (const info of persisted) {
+      const cleanPreview = extractCleanSessionPreview(info.firstMessage);
+      const rawName = (info.name || "").trim();
+      const displayName =
+        !isDefaultSessionName(rawName)
+          ? rawName
+          : cleanPreview
+            ? cleanPreview.length > 42
+              ? `${cleanPreview.slice(0, 41)}…`
+              : cleanPreview
+            : rawName || "PaperPi Session";
       byId.set(info.id, {
         id: info.id,
-        name: info.name || "PaperPi Session",
+        name: displayName,
         messageCount: info.messageCount,
         modified: info.modified.toISOString(),
-        preview: info.firstMessage.slice(0, 64),
+        preview: cleanPreview,
       });
     }
 
@@ -1292,12 +1878,18 @@ export class PiRuntime {
       if (sm.getCwd() !== ws) continue;
       if (!byId.has(id)) {
         const snap = this.buildSessionSnapshot(sm);
+        const firstMsg = snap.messages[0];
+        const formattedFirst = firstMsg
+          ? formatInlineRefsForDisplay(firstMsg.text || "", firstMsg.references).trim()
+          : "";
+        const cleanPreview =
+          formattedFirst || firstMsg?.references?.[0]?.label || "";
         byId.set(id, {
           id,
           name: snap.name,
           messageCount: snap.messages.length,
           modified: new Date().toISOString(),
-          preview: snap.messages[0]?.text.slice(0, 64) || "",
+          preview: cleanPreview.slice(0, 80),
         });
       }
     }
@@ -1317,13 +1909,59 @@ export class PiRuntime {
 
   createSession(name?: string): SessionStateSnapshot {
     const ws = this.getEffectiveCwd();
-    const sessionsDir =
-      this.getSessionsDir() || path.join(getAgentDir(), "paperpi-sessions");
+    const sessionsDir = this.resolveSessionsDir();
     fs.mkdirSync(sessionsDir, { recursive: true });
     const sm = SessionManager.create(ws, sessionsDir);
     sm.appendSessionInfo(name?.trim() || "PaperPi Session");
     this.activeSessions.set(sm.getSessionId(), sm);
     return this.buildSessionSnapshot(sm);
+  }
+
+  renameSession(sessionId: string, name: string): SessionStateSnapshot | null {
+    const trimmed = name.trim();
+    if (!trimmed) {
+      throw new Error("Session name is required.");
+    }
+    if (sessionId === "draft-session") {
+      return null;
+    }
+    const ws = this.getEffectiveCwd();
+    const sessionsDir = this.resolveSessionsDir();
+    const isCached = this.activeSessions.has(sessionId);
+    const existingFile = isCached
+      ? undefined
+      : SessionManager.findById(ws, sessionId, sessionsDir);
+    if (!isCached && (!existingFile || !fs.existsSync(existingFile))) {
+      return null;
+    }
+    const sm = this.getOrOpenSessionManager(sessionId);
+    sm.appendSessionInfo(trimmed);
+    return this.buildSessionSnapshot(sm);
+  }
+
+  async deleteSession(sessionId: string): Promise<boolean> {
+    if (sessionId === "draft-session") {
+      return true;
+    }
+    const ws = this.getEffectiveCwd();
+    const sessionsDir = this.resolveSessionsDir();
+    const cached = this.activeSessions.get(sessionId);
+    const sessionFile =
+      cached?.getSessionFile() ||
+      SessionManager.findById(ws, sessionId, sessionsDir);
+    this.activeSessions.delete(sessionId);
+    if (sessionFile) {
+      const resolvedDir = path.resolve(sessionsDir);
+      const resolvedFile = path.resolve(sessionFile);
+      if (
+        resolvedFile.startsWith(resolvedDir + path.sep) &&
+        fs.existsSync(resolvedFile)
+      ) {
+        await fsp.rm(resolvedFile, { force: true });
+        return true;
+      }
+    }
+    return Boolean(cached);
   }
 
   getSessionState(sessionId: string): SessionStateSnapshot {
@@ -1382,6 +2020,7 @@ export class PiRuntime {
       mode: "write" | "read";
       skillId?: string;
       contextFiles?: string[];
+      references?: ChatContextRefInput[];
       regionImageBase64?: string;
       regionLabel?: string;
       modelOverride?: string;
@@ -1466,38 +2105,16 @@ export class PiRuntime {
     });
     await loader.reload();
 
-    const pluginTools: ToolDefinition[] = this.pluginHost
-      .getActiveTools()
-      .filter(({ tool }) => !piExtensionToolNames.has(tool.name))
-      .map(({ tool, ctx }) => ({
-        name: tool.name,
-        label: tool.label || tool.name,
-        description: tool.description,
-        promptSnippet: tool.description,
-        parameters: Type.Unsafe<Record<string, unknown>>(tool.parameters),
-        async execute(_toolCallId, args) {
-          const result = await tool.execute(
-            (args && typeof args === "object" ? args : {}) as Record<string, unknown>,
-            ctx,
-          );
-          const text =
-            typeof result === "string" ? result : JSON.stringify(result, null, 2);
-          return {
-            content: [{ type: "text", text }],
-            details: result,
-          };
-        },
-      }));
+    const pluginTools: ToolDefinition[] = this.buildPluginTools(piExtensionToolNames);
 
-    let userPromptText = params.message;
+    const contextFileSnippets: string[] = [];
     if (ws && params.contextFiles && params.contextFiles.length > 0) {
-      const snippets: string[] = [];
       for (const rel of params.contextFiles.slice(0, 4)) {
         try {
           const abs = path.resolve(ws, rel.replace(/^\/+/, ""));
           if (abs.startsWith(ws + path.sep) && fs.existsSync(abs)) {
             const txt = await fsp.readFile(abs, "utf8");
-            snippets.push(
+            contextFileSnippets.push(
               `--- Context file: ${rel} ---\n${txt.slice(0, 6000)}`,
             );
           }
@@ -1505,25 +2122,15 @@ export class PiRuntime {
           // ignore unreadable context file
         }
       }
-      if (snippets.length > 0) {
-        userPromptText = `${snippets.join("\n\n")}\n\n${params.message}`;
-      }
-    }
-    if (params.regionLabel) {
-      userPromptText = `[Selected PDF Region: ${params.regionLabel}]\n${userPromptText}`;
     }
 
-    const images: ImageContent[] = [];
-    if (params.regionImageBase64) {
-      const match = params.regionImageBase64.match(
-        /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/,
-      );
-      images.push({
-        type: "image",
-        mimeType: match ? match[1] : "image/png",
-        data: match ? match[2] : params.regionImageBase64,
-      });
-    }
+    const { promptText, images, storedMeta } = buildChatTurnPrompt({
+      message: params.message || "",
+      contextFileSnippets,
+      references: params.references,
+      legacyRegionLabel: params.regionLabel,
+      legacyRegionImageBase64: params.regionImageBase64,
+    });
 
     const thinkingLevel = this.createSettingsManager().getDefaultThinkingLevel();
     const { session } = await createAgentSession({
@@ -1575,10 +2182,39 @@ export class PiRuntime {
       }
     });
 
+    const prevEntryCount = sm.getEntryCount();
+    let metaPersisted = false;
+    const persistTurnMetadata = () => {
+      if (metaPersisted) return;
+      metaPersisted = true;
+      const entriesAfter = sm.getEntries();
+      const userEntry = entriesAfter
+        .slice(prevEntryCount)
+        .find((e) => e.type === "message" && e.message.role === "user");
+      if (
+        userEntry &&
+        (storedMeta.references.length > 0 || storedMeta.displayText !== promptText)
+      ) {
+        const metaPayload: StoredUserMessageMeta = {
+          targetEntryId: userEntry.id,
+          displayText: storedMeta.displayText,
+          references: storedMeta.references,
+        };
+        sm.appendCustomEntry("paperpi:message-meta", metaPayload);
+      }
+      if (isDefaultSessionName(sm.getSessionName())) {
+        const autoName = deriveAutoSessionName(params.message || "", params.references);
+        if (autoName && !isDefaultSessionName(autoName)) {
+          sm.appendSessionInfo(autoName);
+        }
+      }
+    };
+
     try {
-      await session.prompt(userPromptText, {
+      await session.prompt(promptText, {
         images: images.length > 0 ? images : undefined,
       });
+      persistTurnMetadata();
       const replyText = session.getLastAssistantText() ?? fullText;
       emit({
         type: "done",
@@ -1586,6 +2222,7 @@ export class PiRuntime {
         session: this.buildSessionSnapshot(sm),
       });
     } catch (err) {
+      persistTurnMetadata();
       emit({
         type: "error",
         code: "AGENT_ERROR",

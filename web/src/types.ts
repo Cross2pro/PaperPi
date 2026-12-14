@@ -1,4 +1,4 @@
-import type { SingleFileOutlineItem } from "./utils/latexOutline";
+import type { SingleFileOutlineItem } from "./utils/latexOutline.ts";
 import type {
   DocumentSemanticMap,
   LatexSemanticBlock,
@@ -8,7 +8,7 @@ import type {
   SemanticElementKind,
   SemanticElementMeta,
   SemanticFingerprint,
-} from "../../sdk/latex-semantics";
+} from "../../sdk/latex-semantics.ts";
 
 export type {
   DocumentSemanticMap,
@@ -161,6 +161,7 @@ export interface ReaderActionContribution {
   id: string;
   pluginId: string;
   label: string;
+  icon?: string;
   primary?: boolean;
   kind: "ask-pi" | "route" | "panel";
   promptTemplate?: string;
@@ -168,6 +169,7 @@ export interface ReaderActionContribution {
   panelId?: string;
   inputPlaceholder?: string;
   tooltip?: string;
+  includeImage?: boolean;
 }
 
 export interface ReaderSidePanelContribution {
@@ -202,9 +204,11 @@ export interface PreviewElementActionContribution {
     | "select-source"
     | "copy-latex"
     | "open-block"
+    | "panel"
     | "route";
   promptTemplate?: string;
   targetBlockId?: string;
+  panelId?: string;
   route?: string;
   inputPlaceholder?: string;
   tooltip?: string;
@@ -367,6 +371,39 @@ export interface MobileNavItemContribution {
   badge?: string;
 }
 
+export type ZoomIntentKind = "zoom-in" | "zoom-out" | "zoom-reset" | "zoom-scale";
+
+export type ZoomIntentSource =
+  | "wheel"
+  | "keyboard"
+  | "pinch-touch"
+  | "gesture"
+  | "iframe"
+  | "programmatic";
+
+export interface ZoomIntent {
+  kind: ZoomIntentKind;
+  source: ZoomIntentSource;
+  scaleFactor?: number;
+  clientX?: number;
+  clientY?: number;
+  mode?: string;
+}
+
+export interface ZoomTakeoverContribution {
+  id: string;
+  label?: string;
+  modes?: string[] | "*";
+  selector?: string;
+  action: "pdf" | "surface" | "css-scale" | "event" | "block";
+  eventName?: string;
+  minScale?: number;
+  maxScale?: number;
+  step?: number;
+  acceptKeyboard?: boolean;
+  enabled?: boolean;
+}
+
 export interface UIContributions {
   statusPills: StatusPillContribution[];
   readerActions: ReaderActionContribution[];
@@ -480,6 +517,7 @@ export interface PaperAnnotation {
   color?: string;
   tag?: string;
   anchorLabel?: string;
+  imageAsset?: string;
   replies?: AnnotationReply[];
   resolved?: boolean;
   createdAt: string;
@@ -711,12 +749,65 @@ export interface SessionBranchInfo {
   active: boolean;
 }
 
+export type ChatContextRefKind =
+  | "selection"
+  | "element"
+  | "annotation"
+  | "region"
+  | "page"
+  | "latex"
+  | "diagnostics";
+
+export interface ChatContextRef {
+  id: string;
+  kind: ChatContextRefKind;
+  label: string;
+  location?: string;
+  text?: string;
+  note?: string;
+  imageBase64?: string;
+  paperId?: string;
+  paperTitle?: string;
+  bibtexKey?: string;
+  page?: number;
+  file?: string;
+  startLine?: number;
+  endLine?: number;
+  annotationId?: string;
+  elementId?: string;
+}
+
+export interface QueuedPiAsk {
+  nonce: number;
+  prompt?: string;
+  references?: ChatContextRef[];
+  regionImageBase64?: string;
+  regionLabel?: string;
+  sourceSnippet?: string;
+}
+
+export interface PdfAskPiPayload {
+  prompt?: string;
+  reference: Omit<ChatContextRef, "id">;
+  imageAsset?: string;
+}
+
+export interface SessionSummaryItem {
+  id: string;
+  name: string;
+  messageCount: number;
+  modified: string;
+  preview: string;
+}
+
 export interface RenderedChatMessage {
   id: string;
   parentId: string | null;
   role: "user" | "assistant";
   text: string;
   imagePreview?: string;
+  images?: string[];
+  references?: ChatContextRef[];
   toolCalls?: Array<{
     id: string;
     name: string;

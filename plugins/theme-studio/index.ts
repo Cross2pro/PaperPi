@@ -589,6 +589,24 @@ export const paperpi = definePaperPiSurface({
       description: "Additional color theme presets contributed by downstream plugins",
     });
 
+    api.contribute("team.permissions", {
+      id: "theme-manage",
+      priority: 50,
+      data: {
+        id: "theme.manage",
+        label: "Manage color themes",
+        group: "Appearance",
+        defaultRoles: ["owner", "editor"],
+        routes: [
+          { method: "POST", pattern: "/api/p/theme-studio/apply" },
+          { method: "POST", pattern: "/api/p/theme-studio/customize" },
+          { method: "POST", pattern: "/api/p/theme-studio/custom" },
+          { method: "DELETE", pattern: "/api/p/theme-studio/custom/:id" },
+          { method: "POST", pattern: "/api/p/theme-studio/import-vscode" },
+        ],
+      },
+    });
+
     const readSettings = (): ThemePluginSettings =>
       sanitizeSettings(ctx.getPluginSettings<Partial<ThemePluginSettings>>());
 
@@ -609,15 +627,7 @@ export const paperpi = definePaperPiSurface({
             ),
         );
 
-    const buildPillPatch = (theme: ThemeContribution) => ({
-      label: `Theme: ${theme.name}`,
-      tone: "neutral" as const,
-      clientAction: "open-theme-picker" as const,
-      tooltip: `Current theme: ${theme.name} (Click to switch, Cmd+K T or Alt+Shift+T)`,
-    });
-
     const syncUIState = (state: ReturnType<typeof buildPublicState>) => {
-      api.updateStatusPill("theme-switcher", buildPillPatch(state.activeTheme));
       api.updateThemePacks([buildThemePackFromState(state)]);
     };
 
@@ -899,12 +909,6 @@ export const paperpi = definePaperPiSurface({
     api.registerView({ dir: path.join(import.meta.dirname, "ui") });
 
     api.registerUI({
-      statusPills: [
-        {
-          id: "theme-switcher",
-          ...buildPillPatch(initialState.activeTheme),
-        },
-      ],
       themePacks: [buildThemePackFromState(initialState)],
       settingsSchema: {
         title: "Theme & Color Settings",

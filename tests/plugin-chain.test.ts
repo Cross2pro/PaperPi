@@ -263,8 +263,8 @@ export const paperpi = definePaperPiSurface({
       );
 
       const readerActions = slotsBody.slots["reader.selection-actions"] || [];
-      // team-hub (soft enhancer) contributes "team-comment" / "team-ask" on top of the built-ins
-      assert.equal(readerActions.length, 7);
+      // team-hub & translator (soft enhancers) contribute actions on top of built-ins
+      assert.equal(readerActions.length, 8);
       assert.deepEqual(
         readerActions.map((a) => a.id),
         [
@@ -273,6 +273,7 @@ export const paperpi = definePaperPiSurface({
           "extract-latex",
           "cite-in-draft",
           "quick-note-capture",
+          "translate-selection",
           "team-ask",
           "team-comment",
         ],
@@ -428,8 +429,8 @@ export const paperpi = definePaperPiSurface({
       const readerSlotAfterDisable = await (
         await kernel.app.request("/api/slots/reader.selection-actions")
       ).json() as { contributions: Array<{ id: string }> };
-      // 4 built-ins + the 2 independent team-hub actions (data-independent, still hooked in)
-      assert.equal(readerSlotAfterDisable.contributions.length, 6);
+      // 4 built-ins + translate-selection + 2 team-hub actions (data-independent, still hooked in)
+      assert.equal(readerSlotAfterDisable.contributions.length, 7);
       assert.equal(
         readerSlotAfterDisable.contributions.some((c) => c.id === "quick-note-capture"),
         false,

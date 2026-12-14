@@ -10,7 +10,6 @@ import {
   type RemoteAccessService,
   type RemoteAuthorizePayload,
   type RemoteSessionView,
-  type StatusPillContribution,
 } from "../../sdk/index.ts";
 import {
   DEFAULT_CODE_TTL_MINUTES,
@@ -29,12 +28,14 @@ import {
   maskTunnelToken,
   TunnelManager,
   type TunnelBinaryInfo,
+  type TunnelProtocol,
   type TunnelProvider,
   type TunnelStatusSnapshot,
 } from "./tunnel.ts";
 
 export interface RemoteAccessSettings {
   provider: TunnelProvider;
+  protocol: TunnelProtocol;
   codeTtlMinutes: number;
   sessionTtlMinutes: number;
   gatewayPort: number;
@@ -52,6 +53,12 @@ export interface RemoteStartOverrides extends Partial<RemoteAccessSettings> {
 const VALID_PROVIDERS = new Set<TunnelProvider>([
   "cloudflared-named",
   "cloudflared",
+]);
+
+const VALID_PROTOCOLS = new Set<TunnelProtocol>([
+  "auto",
+  "http2",
+  "quic",
 ]);
 
 function getGlobalStateFilePath(): string {
@@ -114,6 +121,11 @@ function normalizeSettings(raw: Record<string, unknown>): RemoteAccessSettings {
     ? rawProvider
     : "cloudflared-named";
 
+  const rawProtocol = String(raw.protocol || "auto") as TunnelProtocol;
+  const protocol: TunnelProtocol = VALID_PROTOCOLS.has(rawProtocol)
+    ? rawProtocol
+    : "auto";
+
   const rawToken =
     typeof raw.tunnelToken === "string" ? raw.tunnelToken.trim() : "";
   const tunnelToken =
@@ -123,6 +135,7 @@ function normalizeSettings(raw: Record<string, unknown>): RemoteAccessSettings {
 
   return {
     provider,
+    protocol,
     codeTtlMinutes: parseClampedInt(
       raw.codeTtlMinutes,
       DEFAULT_CODE_TTL_MINUTES,
@@ -163,6 +176,13 @@ function prepareSettingsPatch(
     VALID_PROVIDERS.has(rawPatch.provider as TunnelProvider)
   ) {
     clean.provider = rawPatch.provider;
+  }
+
+  if (
+    typeof rawPatch.protocol === "string" &&
+    VALID_PROTOCOLS.has(rawPatch.protocol as TunnelProtocol)
+  ) {
+    clean.protocol = rawPatch.protocol;
   }
   if (rawPatch.codeTtlMinutes !== undefined) {
     clean.codeTtlMinutes = parseClampedInt(
@@ -234,22 +254,12 @@ class RemoteAccessController {
 
   private gateway: RemoteGateway | null = null;
   private ctx: PluginContext | null = null;
-  private updatePillFn:
-    | ((id: string, patch: Partial<Omit<StatusPillContribution, "id">>) => void)
-    | null = null;
   private cloudflaredInfo: TunnelBinaryInfo = detectCloudflared();
   private activeUpstreamLabel = `http://127.0.0.1:${process.env.PORT || 3001}`;
   private pruneTimer: NodeJS.Timeout | null = null;
 
-  attachSurface(
-    ctx: PluginContext,
-    updatePill: (
-      id: string,
-      patch: Partial<Omit<StatusPillContribution, "id">>,
-    ) => void,
-  ): void {
+  attachSurface(ctx: PluginContext): void {
     this.ctx = ctx;
-    this.updatePillFn = updatePill;
     this.cloudflaredInfo = detectCloudflared();
 
     // One-time read-only migration if an older workspace config holds a real token
@@ -270,7 +280,6 @@ class RemoteAccessController {
     }
     this.pruneTimer = setInterval(() => {
       this.authStore.pruneExpired();
-      this.syncStatusPill();
     }, 15_000);
     this.pruneTimer.unref?.();
 
@@ -278,8 +287,6 @@ class RemoteAccessController {
     this.unsubRevoked = this.authStore.onSessionRevoked((sessionId) => {
       void this.ctx?.emitEvent("remote:session-revoked", { sessionId });
     });
-
-    this.syncStatusPill();
   }
 
   private unsubRevoked: (() => void) | null = null;
@@ -323,6 +330,7 @@ class RemoteAccessController {
           session: this.toSessionView(info.session),
           denials: [],
         },
+        { failFast: true },
       );
       const denial = Array.isArray(payload?.denials) ? payload.denials[0] : null;
       if (denial) {
@@ -451,52 +459,7 @@ class RemoteAccessController {
     return updated;
   }
 
-  private buildStatusPillPatch(): Partial<Omit<StatusPillContribution, "id">> {
-    const snap = this.tunnel.getSnapshot();
-    const activeSessions = this.authStore
-      .listSessions()
-      .filter((s) => s.active).length;
-
-    if (snap.state === "starting") {
-      return {
-        label: "Remote · Starting…",
-        tone: "neutral",
-        tooltip: "Starting Cloudflare tunnel and auth gateway…",
-      };
-    }
-    if (snap.state === "running") {
-      return {
-        label:
-          activeSessions > 0
-            ? `Remote · Public (${activeSessions})`
-            : "Remote · Public",
-        tone: "ok",
-        tooltip: snap.publicUrl
-          ? `Public URL: ${snap.publicUrl}`
-          : "Cloudflare Tunnel active",
-      };
-    }
-    if (snap.state === "error") {
-      return {
-        label: "Remote · Error",
-        tone: "error",
-        tooltip: snap.error || "Cloudflare tunnel error",
-      };
-    }
-    return {
-      label: "Remote · Off",
-      tone: "neutral",
-      tooltip: "Public remote access is off (open Remote tab to start)",
-    };
-  }
-
-  syncStatusPill(): void {
-    if (!this.updatePillFn) return;
-    this.updatePillFn("remote-status", this.buildStatusPillPatch());
-  }
-
   pushStatusUpdate(): void {
-    this.syncStatusPill();
     this.ctx?.pushClientEvent("remote-access:status", this.getStatusPayload());
   }
 
@@ -588,6 +551,7 @@ class RemoteAccessController {
               : cur.protectHostRoutes,
         };
       },
+      getTunnelProtocol: () => effective.protocol,
       onSessionActivity: () => {
         this.pushStatusUpdate();
       },
@@ -598,15 +562,10 @@ class RemoteAccessController {
     const bound = await gateway.start();
     this.gateway = gateway;
 
-    this.updatePillFn?.("remote-status", {
-      label: "Remote · Starting…",
-      tone: "neutral",
-      tooltip: "Starting Cloudflare tunnel and auth gateway…",
-    });
-
     try {
       await this.tunnel.start({
         provider: effective.provider,
+        protocol: effective.protocol,
         localPort: bound.port,
         customPublicUrl: effective.customPublicUrl,
         tunnelToken: effective.tunnelToken,
@@ -663,7 +622,6 @@ class RemoteAccessController {
       await this.gateway.stop();
       this.gateway = null;
     }
-    this.updatePillFn = null;
     this.ctx = null;
   }
 
@@ -921,7 +879,7 @@ export const paperpi = definePaperPiSurface({
 
   setup(api, ctx) {
     const ctrl = getController();
-    ctrl.attachSurface(ctx, (id, patch) => api.updateStatusPill(id, patch));
+    ctrl.attachSurface(ctx);
     api.onSettingsChange(async (patch) => {
       await ctrl.updateSettings(patch, { syncWorkspace: false });
     });
@@ -940,14 +898,6 @@ export const paperpi = definePaperPiSurface({
     });
 
     api.registerUI({
-      statusPills: [
-        {
-          id: "remote-status",
-          label: "Remote · Off",
-          tone: "neutral",
-          tooltip: "Public remote access is off (open Remote tab to start)",
-        },
-      ],
       settingsSchema: {
         title: "Remote Web Access",
         description:
@@ -975,6 +925,19 @@ export const paperpi = definePaperPiSurface({
                   "Zero-config temporary *.trycloudflare.com HTTPS URL (may be rate-limited)",
                 disabled: !cloudflaredInfo.detected,
               },
+            ],
+          },
+          {
+            key: "protocol",
+            label: "Tunnel Transport Protocol",
+            type: "select",
+            defaultValue: "auto",
+            description:
+              "Switch to HTTP/2 if your network throttles or blocks UDP/QUIC.",
+            options: [
+              { value: "auto", label: "Auto (Default)" },
+              { value: "http2", label: "HTTP/2 (TCP · Friendly to restricted networks)" },
+              { value: "quic", label: "QUIC (UDP · Lowest latency)" },
             ],
           },
           {

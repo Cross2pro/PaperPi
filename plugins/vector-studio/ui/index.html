@@ -2,10 +2,12 @@
 <html lang="en" data-i18n-title="PaperPi · Vector Figure Studio">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no" />
 <title>PaperPi · Vector Figure Studio</title>
 <script src="/api/surface-i18n.js"></script>
 <script src="/api/surface-theme.js"></script>
+<script src="/api/surface-zoom.js"></script>
+<script src="/api/surface-events.js"></script>
 <style>
   :root {
     --bg-chrome: #F9F8F6;
@@ -855,13 +857,36 @@
     pushSvgChange(next, false);
   };
   document.getElementById("zoom-out-btn").onclick = () => {
-    state.zoom = Math.max(0.5, +(state.zoom - 0.1).toFixed(2));
+    state.zoom = Math.max(0.4, +(state.zoom - 0.1).toFixed(2));
     renderCanvas();
   };
   document.getElementById("zoom-in-btn").onclick = () => {
-    state.zoom = Math.min(2.0, +(state.zoom + 0.1).toFixed(2));
+    state.zoom = Math.min(3.0, +(state.zoom + 0.1).toFixed(2));
     renderCanvas();
   };
+
+  if (window.PaperPiZoom) {
+    window.PaperPiZoom.registerHandler({
+      id: "vector-studio-artboard",
+      priority: 100,
+      container: () => document.querySelector(".canvas-scroll"),
+      acceptKeyboard: true,
+      fallbackInMode: true,
+      onZoom: (intent) => {
+        if (intent.kind === "zoom-reset") {
+          state.zoom = 1;
+        } else if (intent.kind === "zoom-scale" && typeof intent.scaleFactor === "number") {
+          state.zoom = Math.min(3.0, Math.max(0.4, +(state.zoom * intent.scaleFactor).toFixed(3)));
+        } else if (intent.kind === "zoom-in") {
+          state.zoom = Math.min(3.0, +(state.zoom + 0.1).toFixed(2));
+        } else if (intent.kind === "zoom-out") {
+          state.zoom = Math.max(0.4, +(state.zoom - 0.1).toFixed(2));
+        }
+        renderCanvas();
+        return true;
+      },
+    });
+  }
 
   async function saveCurrentSvg() {
     if (!state.activeName) return;
@@ -1088,24 +1113,20 @@
     }
   });
 
-  const es = new EventSource("/api/events");
-  es.onmessage = (ev) => {
-    try {
-      const msg = JSON.parse(ev.data);
-      if (msg.type === "plugins:updated") {
-        void apiJson(`${BASE}/templates`).then((tplRes) => {
-          state.templates = tplRes.templates || [];
-          renderTemplates();
-        }).catch(() => {});
-        void loadExternalSlots();
-      } else if (msg.type === "figures:changed") {
-        void apiJson(`${BASE}/figures`).then((figsRes) => {
-          state.figures = figsRes.figures || [];
-          renderFigureList();
-        }).catch(() => {});
-      }
-    } catch {}
-  };
+  window.PaperPiEvents?.subscribe((msg) => {
+    if (msg.type === "plugins:updated") {
+      void apiJson(`${BASE}/templates`).then((tplRes) => {
+        state.templates = tplRes.templates || [];
+        renderTemplates();
+      }).catch(() => {});
+      void loadExternalSlots();
+    } else if (msg.type === "figures:changed") {
+      void apiJson(`${BASE}/figures`).then((figsRes) => {
+        state.figures = figsRes.figures || [];
+        renderFigureList();
+      }).catch(() => {});
+    }
+  });
 
   window.PaperPiI18n?.onChange(() => {
     renderTemplates();

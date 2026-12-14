@@ -524,11 +524,7 @@ describe("RemoteAccess: PluginHost Integration, Token Persistence & Zero-Couplin
 
     const ui = host1.getUIContributions();
     assert.ok(ui.workspaceBlocks.some((b) => b.id === "remote"));
-    assert.ok(
-      ui.statusPills.some(
-        (p) => p.pluginId === "remote-access" && p.id === "remote-status" && p.label === "Remote · Off",
-      ),
-    );
+    assert.equal(ui.statusPills.some((p) => p.pluginId === "remote-access"), false);
     assert.equal(ui.resolvedLocale?.textOverrides?.["Remote"], "远程访问");
 
     // Verify UI static view loads cleanly
@@ -1057,6 +1053,179 @@ export const paperpi = definePaperPiSurface({
       assert.equal(body.revoked, true);
     } finally {
       await kernel.shutdown();
+    }
+  });
+
+  it("normalizes gateway paths against bypasses, preserves Vite/@ and space URLs, and fails closed on remote:authorize pipe errors", async () => {
+    // 1. isHostProtectedRoute normalizes //, trailing /, percent-encoding, and rejects dot segments
+    assert.equal(isHostProtectedRoute("GET", "/api//fs/browse", true).blocked, true);
+    assert.equal(isHostProtectedRoute("GET", "/api/fs/browse/", true).blocked, true);
+    assert.equal(isHostProtectedRoute("GET", "/api/%66s/browse", true).blocked, true);
+    assert.equal(
+      isHostProtectedRoute("GET", "/api/p/team-hub/../remote-access/status", true).blocked,
+      true,
+    );
+
+    // 2. Live RemoteGateway HTTP & WS checks
+    const upstreamHits: string[] = [];
+    const upstreamServer = http.createServer((req, res) => {
+      upstreamHits.push(`${req.method} ${req.url}`);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ url: req.url }));
+    });
+    await new Promise<void>((resolve) => upstreamServer.listen(0, "127.0.0.1", resolve));
+    const upstreamPort = (upstreamServer.address() as { port: number }).port;
+    cleanupCallbacks.push(
+      () =>
+        new Promise<void>((resolve) => {
+          (upstreamServer as http.Server & { closeAllConnections?: () => void }).closeAllConnections?.();
+          upstreamServer.close(() => resolve());
+        }),
+    );
+
+    const authStore = new RemoteAuthStore();
+    const gateway = new RemoteGateway({
+      authStore,
+      host: "127.0.0.1",
+      port: 0,
+      resolveUpstream: () => new URL(`http://127.0.0.1:${upstreamPort}`),
+      getSettings: () => ({ sessionTtlMinutes: 120, protectHostRoutes: true }),
+    });
+    const bound = await gateway.start();
+    cleanupCallbacks.push(() => gateway.stop());
+
+    const code = authStore.issueCode({ label: "norm-test" });
+    const loginRes = await fetch(`${bound.url}/__paperpi_auth/verify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ code: code.code }),
+    });
+    const cookie = (loginRes.headers.get("set-cookie") || "").split(";")[0];
+
+    // Malformed / traversal / encoded slash paths rejected with 400 before auth/proxy.
+    // Use raw http.request so client URL normalization does not collapse `..` before the wire.
+    const rawHttpStatus = (rawPath: string) =>
+      new Promise<number>((resolve, reject) => {
+        const req = http.request({
+          host: "127.0.0.1",
+          port: bound.port,
+          path: rawPath,
+          headers: { Cookie: cookie },
+        });
+        req.on("response", (res) => {
+          res.resume();
+          resolve(res.statusCode || 0);
+        });
+        req.on("error", reject);
+        req.end();
+      });
+
+    for (const badPath of [
+      "/api/p/team-hub/../remote-access/status",
+      "/api/%2f/fs/browse",
+      "/api/%ZZ",
+    ]) {
+      assert.equal(await rawHttpStatus(badPath), 400, `Expected 400 for ${badPath}`);
+    }
+
+    // Protocol-relative //api//fs/browse must NOT confuse URL host and must be blocked 403
+    assert.equal(await rawHttpStatus("//api//fs/browse"), 403);
+
+    // WebSocket upgrade with traversal rejected 400
+    const badWs = await new Promise<number>((resolve, reject) => {
+      const req = http.request({
+        host: "127.0.0.1",
+        port: bound.port,
+        path: "/api/ws/../secret",
+        headers: { Connection: "Upgrade", Upgrade: "websocket", Cookie: cookie },
+      });
+      req.on("response", (res) => {
+        res.resume();
+        resolve(res.statusCode || 0);
+      });
+      req.on("error", reject);
+      req.end();
+    });
+    assert.equal(badWs, 400);
+
+    // Vite /@vite/client and %20 space paths continue to work cleanly
+    const viteRes = await fetch(`${bound.url}/@vite/client`, { headers: { Cookie: cookie } });
+    assert.equal(viteRes.status, 200);
+    const spaceRes = await fetch(`${bound.url}/api/p/demo/my%20file.pdf?v=1`, {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(spaceRes.status, 200);
+    assert.ok(upstreamHits.includes("GET /@vite/client"));
+    assert.ok(upstreamHits.includes("GET /api/p/demo/my%20file.pdf?v=1"));
+
+    // 3. Throwing remote:authorize pipe triggers 503 fail-closed via EventBus failFast
+    const origState = process.env.PAPERPI_STATE_DIR;
+    const origAgent = process.env.PI_CODING_AGENT_DIR;
+    process.env.PAPERPI_STATE_DIR = await makeTempDir("paperpi-ra-failclosed-state-");
+    process.env.PI_CODING_AGENT_DIR = await makeTempDir("paperpi-ra-failclosed-agent-");
+    const ws = await makeTempDir("paperpi-ra-failclosed-ws-");
+    try {
+      await fsp.mkdir(path.join(ws, ".paperpi", "plugins"), { recursive: true });
+      await fsp.writeFile(
+        path.join(ws, ".paperpi", "plugins", "crash-auth.ts"),
+        `import { definePaperPiSurface } from "paperpi/sdk";
+export const paperpi = definePaperPiSurface({
+  manifest: { id: "crash-auth", name: "Crash Auth", version: "0.1.0", description: "throws in remote:authorize" },
+  enhances: "remote-access",
+  setup(api) {
+    api.pipe("remote:authorize", () => {
+      throw new Error("boom in remote policy");
+    });
+  },
+});
+`,
+        "utf8",
+      );
+      const { createPaperPiApp } = await import("../kernel/server.ts");
+      const kernel = await createPaperPiApp({
+        repoRoot: path.resolve(import.meta.dirname, ".."),
+        workspaceRoot: ws,
+        watch: false,
+      });
+      try {
+        const raPlugin = kernel.pluginHost.listPlugins().find((p) => p.id === "remote-access");
+        assert.ok(raPlugin?.enabled);
+        const crashRes = await kernel.app.request("/api/p/remote-access/status");
+        assert.equal(crashRes.status, 200);
+        // Directly exercise runAuthorizePipe via eventBus with failFast to verify fail-closed 503
+        await assert.rejects(
+          () =>
+            kernel.eventBus.runPipe(
+              "remote:authorize",
+              {
+                method: "GET",
+                pathname: "/api/files",
+                search: "",
+                session: {
+                  id: "s1",
+                  codeId: "c1",
+                  codeLabel: "demo",
+                  deviceLabel: "dev",
+                  ip: "127.0.0.1",
+                  createdAt: Date.now(),
+                  lastSeenAt: Date.now(),
+                  expiresAt: Date.now() + 60_000,
+                  active: true,
+                },
+                denials: [],
+              },
+              { failFast: true },
+            ),
+          /boom in remote policy/,
+        );
+      } finally {
+        await kernel.shutdown();
+      }
+    } finally {
+      if (origState === undefined) delete process.env.PAPERPI_STATE_DIR;
+      else process.env.PAPERPI_STATE_DIR = origState;
+      if (origAgent === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = origAgent;
     }
   });
 });

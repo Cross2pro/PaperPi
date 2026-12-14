@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Copy,
   MessageSquare,
+  MessageSquarePlus,
   Pencil,
   Plus,
   RotateCcw,
@@ -21,6 +22,10 @@ import type {
   PaperAnnotationPatch,
   ReaderAnnotationActionContribution,
 } from "../types";
+import {
+  groupAnnotationsBySegment,
+  pickNextAnnotationColor,
+} from "../utils/annotationGroups";
 import {
   ANNOTATION_COLOR_ORDER,
   ANNOTATION_COLORS,
@@ -48,6 +53,9 @@ interface ReaderCommentsPanelProps {
     color: AnnotationColor;
     tag?: string;
   }) => Promise<void>;
+  onCreateAnnotation?: (
+    ann: Omit<PaperAnnotation, "id" | "paperId" | "createdAt">,
+  ) => Promise<PaperAnnotation | void>;
   onUpdateAnnotation: (annId: string, patch: PaperAnnotationPatch) => Promise<void>;
   onAddReply: (annId: string, body: string) => Promise<void>;
   onDeleteReply: (annId: string, replyId: string) => Promise<void>;
@@ -99,6 +107,7 @@ export function ReaderCommentsPanel({
   onSelectAnnotation,
   onHoverAnnotation,
   onCreatePageComment,
+  onCreateAnnotation,
   onUpdateAnnotation,
   onAddReply,
   onDeleteReply,
@@ -124,6 +133,12 @@ export function ReaderCommentsPanel({
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
 
+  const [addingSiblingForId, setAddingSiblingForId] = useState<string | null>(null);
+  const [siblingNote, setSiblingNote] = useState("");
+  const [siblingColor, setSiblingColor] = useState<AnnotationColor>("blue");
+  const [siblingTag, setSiblingTag] = useState<string>("");
+  const [savingSibling, setSavingSibling] = useState(false);
+
   const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
   useEffect(() => {
@@ -135,6 +150,25 @@ export function ReaderCommentsPanel({
   }, [activeAnnotationId]);
 
   const sorted = useMemo(() => sortAnnotations(annotations), [annotations]);
+
+  const clusterMetaById = useMemo(() => {
+    const map = new Map<
+      string,
+      { index: number; total: number; siblings: PaperAnnotation[] }
+    >();
+    const clusters = groupAnnotationsBySegment(annotations);
+    for (const cluster of clusters) {
+      const total = cluster.annotations.length;
+      cluster.annotations.forEach((ann, idx) => {
+        map.set(ann.id, {
+          index: idx + 1,
+          total,
+          siblings: cluster.annotations,
+        });
+      });
+    }
+    return map;
+  }, [annotations]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -183,6 +217,29 @@ export function ReaderCommentsPanel({
       setShowNewComposer(false);
     } finally {
       setSavingNew(false);
+    }
+  };
+
+  const handleSaveSiblingAnnotation = async (ann: PaperAnnotation) => {
+    const trimmed = siblingNote.trim();
+    if (!trimmed || savingSibling || !onCreateAnnotation) return;
+    setSavingSibling(true);
+    try {
+      await onCreateAnnotation({
+        page: ann.page,
+        kind: ann.kind,
+        rects: ann.rects.map((r) => ({ ...r })),
+        text: ann.text,
+        anchorLabel: ann.anchorLabel,
+        note: trimmed,
+        color: siblingColor,
+        tag: siblingTag || undefined,
+      });
+      setSiblingNote("");
+      setSiblingTag("");
+      setAddingSiblingForId(null);
+    } finally {
+      setSavingSibling(false);
     }
   };
 
@@ -418,11 +475,13 @@ export function ReaderCommentsPanel({
         {filtered.map((ann) => {
           const colorMeta = getAnnotationColorStyle(ann.color);
           const tagMeta = getAnnotationTagMeta(ann.tag);
+          const clusterMeta = clusterMetaById.get(ann.id);
           const isActive = ann.id === activeAnnotationId;
           const isHovered = ann.id === hoveredAnnotationId;
           const showNote = hasUserComment(ann);
           const replies = ann.replies || [];
           const isEditing = editingId === ann.id;
+          const isAddingSibling = addingSiblingForId === ann.id;
           const replyOpen = Boolean(replyOpenIds[ann.id]) || isActive;
           const replyVal = replyDrafts[ann.id] || "";
 
@@ -472,6 +531,16 @@ export function ReaderCommentsPanel({
                       {ann.anchorLabel}
                     </span>
                   )}
+                  {clusterMeta && clusterMeta.total > 1 && (
+                    <span
+                      title={t("pdf.ann.countBadge", {
+                        count: clusterMeta.total,
+                      })}
+                      className="px-1 py-0.2 rounded bg-[#F3F1EC] text-[#6B6862] font-mono-code text-[9.5px] shrink-0"
+                    >
+                      {clusterMeta.index}/{clusterMeta.total}
+                    </span>
+                  )}
                   {tagMeta && (
                     <span
                       style={{
@@ -498,6 +567,20 @@ export function ReaderCommentsPanel({
               </button>
 
               <div className="px-2.5 pb-2 space-y-2">
+                {ann.imageAsset && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectAnnotation(ann, true)}
+                    className="w-full rounded border border-[#E7E5E0] bg-[#FAF9F7] p-1 flex justify-center cursor-pointer hover:border-[#2B4C7E]"
+                  >
+                    <img
+                      src={`/api/p/literature-hub/annotation-assets/${encodeURIComponent(ann.imageAsset)}`}
+                      alt={t("pdf.ann.regionPreviewAlt")}
+                      className="max-h-24 max-w-full rounded object-contain"
+                    />
+                  </button>
+                )}
+
                 {/* Quoted excerpt */}
                 {ann.text && (
                   <div
@@ -641,9 +724,140 @@ export function ReaderCommentsPanel({
                   </form>
                 )}
 
+                {/* Inline Sibling Annotation Composer */}
+                {isAddingSibling && onCreateAnnotation && (
+                  <div className="p-2 rounded-md border border-[#2B4C7E] bg-[#FAF9F7] space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-semibold text-[#2B4C7E]">
+                        {t("pdf.ann.newOnSegment")}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {ANNOTATION_COLOR_ORDER.map((c) => {
+                          const cm = ANNOTATION_COLORS[c];
+                          const active = siblingColor === c;
+                          return (
+                            <button
+                              key={c}
+                              type="button"
+                              title={t(cm.labelKey)}
+                              onClick={() => setSiblingColor(c)}
+                              style={{ backgroundColor: cm.solid }}
+                              className={`w-3 h-3 rounded-full cursor-pointer transition-transform ${
+                                active
+                                  ? "ring-2 ring-offset-1 ring-[#2B4C7E] scale-110"
+                                  : "opacity-75 hover:opacity-100"
+                              }`}
+                            />
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1 flex-wrap">
+                      {ANNOTATION_TAG_ORDER.map((tg) => {
+                        const tm = ANNOTATION_TAGS[tg];
+                        const active = siblingTag === tg;
+                        return (
+                          <button
+                            key={tg}
+                            type="button"
+                            onClick={() => setSiblingTag(active ? "" : tg)}
+                            style={
+                              active
+                                ? {
+                                    backgroundColor: tm.bg,
+                                    color: tm.text,
+                                    borderColor: tm.border,
+                                  }
+                                : undefined
+                            }
+                            className={`px-1.5 py-0.5 rounded text-[9.5px] border cursor-pointer ${
+                              active
+                                ? "font-medium"
+                                : "border-[#E7E5E0] bg-white text-[#6B6862] hover:bg-[#F3F1EC]"
+                            }`}
+                          >
+                            {t(tm.labelKey)}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <textarea
+                      autoFocus
+                      rows={2}
+                      value={siblingNote}
+                      onChange={(e) => setSiblingNote(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") {
+                          e.preventDefault();
+                          setAddingSiblingForId(null);
+                        } else if (
+                          (e.metaKey || e.ctrlKey) &&
+                          e.key === "Enter"
+                        ) {
+                          e.preventDefault();
+                          void handleSaveSiblingAnnotation(ann);
+                        }
+                      }}
+                      placeholder={t("pdf.ann.commentPlaceholder")}
+                      className="w-full px-2 py-1.5 rounded border border-[#D6D3CC] bg-white text-[11.5px] text-[#1A1A1A] placeholder:text-[#9A968E] outline-none focus:border-[#2B4C7E] resize-y"
+                    />
+
+                    <div className="flex items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setAddingSiblingForId(null)}
+                        className="px-2 py-0.5 rounded text-[10.5px] text-[#6B6862] hover:bg-[#E8E5DE] cursor-pointer"
+                      >
+                        {t("pdf.actionCancel")}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingSibling || !siblingNote.trim()}
+                        onClick={() => void handleSaveSiblingAnnotation(ann)}
+                        className="px-2 py-0.5 rounded bg-[#2B4C7E] text-white text-[10.5px] font-medium hover:bg-[#223D66] disabled:opacity-50 cursor-pointer"
+                      >
+                        {t("pdf.ann.saveComment")}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {/* Card Footer Actions */}
                 <div className="pt-1 border-t border-[#F0EEE9] flex items-center justify-between gap-1 flex-wrap text-[10.5px]">
                   <div className="flex items-center gap-1 flex-wrap">
+                    {onCreateAnnotation && (
+                      <button
+                        type="button"
+                        title={t("pdf.ann.addAnotherTitle")}
+                        onClick={() => {
+                          if (isAddingSibling) {
+                            setAddingSiblingForId(null);
+                          } else {
+                            const siblings = clusterMeta?.siblings || [ann];
+                            setSiblingColor(
+                              pickNextAnnotationColor(
+                                siblings,
+                                ANNOTATION_COLOR_ORDER,
+                              ) as AnnotationColor,
+                            );
+                            setSiblingTag("");
+                            setSiblingNote("");
+                            setAddingSiblingForId(ann.id);
+                          }
+                        }}
+                        className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded cursor-pointer ${
+                          isAddingSibling
+                            ? "bg-[#2B4C7E] text-white"
+                            : "text-[#2B4C7E] hover:bg-[#EEF3F9]"
+                        }`}
+                      >
+                        <MessageSquarePlus className="w-2.5 h-2.5" />
+                        <span>{t("pdf.ann.addSameSegment")}</span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() =>

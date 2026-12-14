@@ -168,7 +168,7 @@ export const paperpi = definePaperPiSurface({
       "为 PaperPi 界面、内置插件视图与 Pi 学术助手提供简体中文（zh-CN）本地化，并附带中英文字数统计与中文标点排版检查工具。",
     builtin: true,
   },
-  enhances: ["citation-guard", "tectonic-compiler"],
+  enhances: "citation-guard",
 
   setup(api, ctx) {
     const readSettings = (): LocaleSettings => {
@@ -181,17 +181,7 @@ export const paperpi = definePaperPiSurface({
       };
     };
 
-    const buildPillPatch = (locale: ActiveLocale) => ({
-      label: locale === "zh-CN" ? "简中" : "EN",
-      tone: (locale === "zh-CN" ? "ok" : "neutral") as "ok" | "neutral",
-      tooltip:
-        locale === "zh-CN"
-          ? "当前界面语言：简体中文（点击切换为 English）"
-          : "Current UI language: English (click to switch to 简体中文)",
-    });
-
     const applyLocaleState = (settings: LocaleSettings) => {
-      api.updateStatusPill("zh-cn-toggle", buildPillPatch(settings.activeLocale));
       api.updateLocalePacks(
         settings.activeLocale === "zh-CN"
           ? [
@@ -204,16 +194,16 @@ export const paperpi = definePaperPiSurface({
     };
 
     const initial = readSettings();
-    const initialPill = buildPillPatch(initial.activeLocale);
 
     api.registerUI({
-      statusPills: [
-        {
-          id: "zh-cn-toggle",
-          ...initialPill,
-          actionRoute: "/api/p/locale-zh-cn/toggle-locale",
+      i18n: {
+        "zh-CN": {
+          textOverrides: {
+            Appearance: "外观",
+            "Switch interface language": "切换界面语言",
+          },
         },
-      ],
+      },
       localePacks:
         initial.activeLocale === "zh-CN"
           ? [
@@ -390,6 +380,21 @@ export const paperpi = definePaperPiSurface({
           return { ok: true, ...nextSettings };
         }
         return { ok: true, ...cur };
+      },
+    });
+
+    api.contribute("team.permissions", {
+      id: "locale-manage",
+      priority: 50,
+      data: {
+        id: "locale.manage",
+        label: "Switch interface language",
+        group: "Appearance",
+        defaultRoles: ["owner", "editor"],
+        routes: [
+          { method: "POST", pattern: "/api/p/locale-zh-cn/toggle-locale" },
+          { method: "POST", pattern: "/api/p/locale-zh-cn/set-locale" },
+        ],
       },
     });
 

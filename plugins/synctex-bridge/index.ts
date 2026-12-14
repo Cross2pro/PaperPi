@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -12,10 +13,12 @@ import {
   parseSyncTexBuffer,
   type SyncTexIndex,
 } from "./parser.ts";
+import { extractPdfTextPages } from "./pdf-text.ts";
 
 interface CachedSyncTexBundle {
   path: string;
   mtimeMs: number;
+  pdfMtimeMs: number | null;
   mainFile: string;
   index: SyncTexIndex;
   semanticMap: DocumentSemanticMap;
@@ -107,6 +110,17 @@ function createWorkspaceFileReaders(workspaceRoot: string) {
   };
 }
 
+/** True when two PDF files have identical bytes (size first, then SHA-1). */
+async function pdfFilesIdentical(aAbs: string, bAbs: string): Promise<boolean> {
+  if (aAbs === bAbs) return true;
+  const [a, b] = await Promise.all([fsp.stat(aAbs), fsp.stat(bAbs)]);
+  if (a.size !== b.size) return false;
+  const sha = async (abs: string) =>
+    createHash("sha1").update(await fsp.readFile(abs)).digest("hex");
+  const [ha, hb] = await Promise.all([sha(aAbs), sha(bAbs)]);
+  return ha === hb;
+}
+
 async function ensureSyncTexBundle(
   workspaceRoot: string,
   relPath?: string,
@@ -124,10 +138,13 @@ async function ensureSyncTexBundle(
 
   const abs = path.resolve(rootAbs, targetRel);
   const stat = fs.statSync(abs);
+  const pdfAbs = abs.replace(/\.synctex(?:\.gz)?$/i, ".pdf");
+  const pdfStat = fs.existsSync(pdfAbs) ? fs.statSync(pdfAbs) : null;
   if (
     cached &&
     cached.path === targetRel &&
     cached.mtimeMs === stat.mtimeMs &&
+    cached.pdfMtimeMs === (pdfStat?.mtimeMs ?? null) &&
     (!mainFile || cached.mainFile === mainFile.replace(/^\/+/, ""))
   ) {
     return cached;
@@ -137,15 +154,29 @@ async function ensureSyncTexBundle(
   const index = parseSyncTexBuffer(buf, rootAbs);
   const resolvedMain = inferMainFileFromIndex(index, rootAbs, mainFile);
   const { readFileSync, fileExistsSync } = createWorkspaceFileReaders(rootAbs);
+
+  // The rendered PDF text is ground truth for element geometry; SyncTeX alone
+  // misplaces content inside PGF-shifted boxes (tcolorbox) and flushed paragraphs.
+  let pdfText: Awaited<ReturnType<typeof extractPdfTextPages>> | undefined;
+  if (pdfStat) {
+    try {
+      pdfText = await extractPdfTextPages(await fsp.readFile(pdfAbs));
+    } catch {
+      pdfText = undefined;
+    }
+  }
+
   const semanticMap = buildSemanticElementMap(index, {
     mainFile: resolvedMain,
     readFileSync,
     fileExistsSync,
+    pdfText,
   });
 
   const bundle: CachedSyncTexBundle = {
     path: targetRel,
     mtimeMs: stat.mtimeMs,
+    pdfMtimeMs: pdfStat?.mtimeMs ?? null,
     mainFile: resolvedMain,
     index,
     semanticMap,
@@ -401,6 +432,46 @@ export const paperpi = definePaperPiSurface({
         };
       }
       return { map: bundle.semanticMap };
+    });
+
+    // Source-backed elements for a PDF the user opened in Read Mode. Only returned
+    // when that PDF is byte-identical to the build the SyncTeX index describes;
+    // otherwise geometry would not correspond and the client must infer from the PDF.
+    api.registerRoute("GET", "/elements-for-pdf", async (req) => {
+      if (!ctx.workspaceRoot) {
+        return { matched: false, reason: "no-workspace" };
+      }
+      const pdfRel = (req.query.pdf || "").trim().replace(/^\/+/, "");
+      if (!pdfRel || !/\.pdf$/i.test(pdfRel)) {
+        return { status: 400, body: { error: "Query parameter `pdf` must be a workspace-relative .pdf path." } };
+      }
+      let pdfAbs: string;
+      try {
+        pdfAbs = ctx.resolveWorkspacePath(pdfRel);
+      } catch {
+        return { status: 400, body: { error: "Invalid pdf path." } };
+      }
+      if (!fs.existsSync(pdfAbs)) {
+        return { matched: false, reason: "pdf-missing" };
+      }
+      const dir = path.posix.dirname(pdfRel);
+      const base = path.posix.basename(pdfRel).replace(/\.pdf$/i, "");
+      const mainRel = dir && dir !== "." ? `${dir}/${base}.tex` : `${base}.tex`;
+      if (!fs.existsSync(path.resolve(ctx.workspaceRoot, mainRel))) {
+        return { matched: false, reason: "no-source" };
+      }
+      const bundle = await resolveBundleWithHooks(undefined, mainRel);
+      if (!bundle) return { matched: false, reason: "no-synctex" };
+      const buildPdfAbs = path
+        .resolve(ctx.workspaceRoot, bundle.path)
+        .replace(/\.synctex(?:\.gz)?$/i, ".pdf");
+      if (!fs.existsSync(buildPdfAbs)) {
+        return { matched: false, reason: "no-build-pdf" };
+      }
+      if (!(await pdfFilesIdentical(pdfAbs, buildPdfAbs))) {
+        return { matched: false, reason: "pdf-differs-from-build" };
+      }
+      return { matched: true, map: bundle.semanticMap };
     });
 
     api.registerRoute("GET", "/forward", async (req) => {

@@ -233,6 +233,24 @@ export const paperpi = definePaperPiSurface({
         "Contextual actions rendered in the node inspector when an SVG element is selected",
     });
 
+    api.contribute("team.permissions", {
+      id: "figures-edit",
+      priority: 50,
+      data: {
+        id: "write.figures",
+        label: "Edit & export vector figures",
+        group: "Write",
+        defaultRoles: ["owner", "editor"],
+        routes: [
+          { method: "POST", pattern: "/api/p/vector-studio/figures" },
+          { method: "PUT", pattern: "/api/p/vector-studio/figures/:name" },
+          { method: "DELETE", pattern: "/api/p/vector-studio/figures/:name" },
+          { method: "POST", pattern: "/api/p/vector-studio/figures/:name/ai-edit" },
+          { method: "POST", pattern: "/api/p/vector-studio/figures/:name/export-pdf" },
+        ],
+      },
+    });
+
     VECTOR_TEMPLATES.forEach((tpl, idx) => {
       api.contribute("figures.templates", {
         id: tpl.id,

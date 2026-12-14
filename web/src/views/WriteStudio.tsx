@@ -22,8 +22,11 @@ import {
 import { api } from "../api/client";
 import { useI18n } from "../i18n/I18nContext";
 import { useLayout } from "../layout/LayoutContext";
+import { useZoomTakeover } from "../zoom/ZoomContext";
+import { computeNextZoom } from "../zoom/zoomManager";
 import type {
   BlockHandoffPayload,
+  ChatContextRef,
   CompileResult,
   FileTreeNode,
   OutlineItem,
@@ -31,6 +34,9 @@ import type {
   PiStatus,
   PreviewElementActionContribution,
   PreviewTextSelection,
+  QueuedPiAsk,
+  ReaderSidePanelContribution,
+  ReplaceTexRequest,
   SemanticElement,
   SkillItem,
   SourceJumpTarget,
@@ -40,6 +46,7 @@ import { parseLatexFileOutline } from "../utils/latexOutline";
 import { LatexEditor } from "../components/LatexEditor";
 import { PdfViewer } from "../components/PdfViewer";
 import { PiAgentPanel } from "../components/PiAgentPanel";
+import { SidePanelIframe } from "../components/SidePanelIframe";
 import { SplitHandle, usePaneSize } from "../components/SplitHandle";
 
 interface WriteStudioProps {
@@ -65,9 +72,19 @@ interface WriteStudioProps {
     jumpTarget?: Omit<SourceJumpTarget, "file" | "nonce">;
   } | null;
   previewElementActions?: PreviewElementActionContribution[];
+  sidePanels?: Array<ReaderSidePanelContribution & { pluginId: string }>;
+  activeRightTab?: string;
+  onActiveRightTabChange?: (tab: string) => void;
+  onOpenRightDrawer?: () => void;
   onOpenPiDrawer?: () => void;
   onClosePiDrawer?: () => void;
   onOpenBlockHandoff?: (payload: BlockHandoffPayload) => void;
+  onInsertTex?: (opts: {
+    file: string;
+    snippet: string;
+    navigateToWrite?: boolean;
+  }) => Promise<void>;
+  onReplaceTex?: (req: ReplaceTexRequest) => Promise<void>;
   onSelectMainFile: (mainFile: string) => Promise<void>;
   onOpenReadPdf?: (filename: string) => void;
   onRefreshTree: () => Promise<void>;
@@ -100,9 +117,15 @@ export function WriteStudio({
   synctexEnabled,
   requestedFile,
   previewElementActions = [],
+  sidePanels = [],
+  activeRightTab,
+  onActiveRightTabChange,
+  onOpenRightDrawer,
   onOpenPiDrawer,
   onClosePiDrawer,
   onOpenBlockHandoff,
+  onInsertTex,
+  onReplaceTex,
   onSelectMainFile,
   onOpenReadPdf,
   onRefreshTree,
@@ -116,6 +139,8 @@ export function WriteStudio({
   const [mobileFileDrawerOpen, setMobileFileDrawerOpen] = useState(false);
   const [activeFile, setActiveFile] = useState(defaultOpenFile || "main.tex");
   const [activeImage, setActiveImage] = useState<string | null>(null);
+  const [imageZoom, setImageZoom] = useState(1);
+  const imageContainerRef = useRef<HTMLDivElement | null>(null);
   const [previewPdfOverride, setPreviewPdfOverride] = useState<string | null>(null);
   const [content, setContent] = useState("");
   const [savedContent, setSavedContent] = useState("");
@@ -159,12 +184,18 @@ export function WriteStudio({
   const [synctexMatch, setSynctexMatch] = useState<SyncTexMatch | null>(null);
   const [semanticElements, setSemanticElements] = useState<SemanticElement[]>([]);
   const [selectedElementId, setSelectedElementId] = useState<string | null>(null);
-  const [queuedPiFix, setQueuedPiFix] = useState<{
-    nonce: number;
-    prompt: string;
-    regionImageBase64?: string;
-    regionLabel?: string;
-    sourceSnippet?: string;
+  const [queuedPiFix, setQueuedPiFix] = useState<QueuedPiAsk | null>(null);
+  const [localRightTab, setLocalRightTab] = useState<string>("pi");
+  const rightTab = activeRightTab ?? localRightTab;
+  const setRightTab = (next: string) => {
+    setLocalRightTab(next);
+    onActiveRightTabChange?.(next);
+  };
+  const activeSidePanel = sidePanels.find((p) => p.id === rightTab) ?? null;
+  const effectiveRightTab = activeSidePanel ? activeSidePanel.id : "pi";
+  const [pendingPanelHandoff, setPendingPanelHandoff] = useState<{
+    panelId: string;
+    payload: BlockHandoffPayload;
   } | null>(null);
   const [busyPreviewActionId, setBusyPreviewActionId] = useState<string | null>(
     null,
@@ -181,6 +212,31 @@ export function WriteStudio({
   const jumpNonceRef = useRef<number>(1);
   const nextJumpNonce = () => ++jumpNonceRef.current;
   const dirty = content !== savedContent;
+
+  useEffect(() => {
+    setImageZoom(1);
+  }, [activeImage]);
+
+  useZoomTakeover({
+    id: "write-image-preview",
+    target: "image",
+    priority: 95,
+    modes: ["write"],
+    container: () => imageContainerRef.current,
+    acceptKeyboard: true,
+    enabled: Boolean(activeImage),
+    onZoom: (intent) => {
+      setImageZoom((cur) =>
+        computeNextZoom(cur, intent, {
+          min: 0.25,
+          max: 4,
+          step: 0.15,
+          resetZoom: 1,
+        }),
+      );
+      return true;
+    },
+  });
 
   const openFile = async (
     relPath: string,
@@ -519,15 +575,26 @@ export function WriteStudio({
     const resolved = await resolveTextSelectionLatex(selection);
 
     if (kind === "ask-pi") {
+      setRightTab("pi");
       onOpenPiDrawer?.();
+      const loc = resolved
+        ? `${resolved.file}:L${resolved.startLine}-${resolved.endLine}`
+        : `p.${selection.page}`;
       setQueuedPiFix({
         nonce: nextJumpNonce(),
-        prompt: "",
-        regionImageBase64: snapshotDataUrl,
-        regionLabel: resolved
-          ? `${t("pdf.selection.selectedText")} (${resolved.file}:L${resolved.startLine}-${resolved.endLine})`
-          : `${t("pdf.selection.selectedText")} (p.${selection.page})`,
-        sourceSnippet: resolved?.text || selection.text,
+        references: [
+          {
+            id: `ref-${Date.now()}-${nextJumpNonce()}`,
+            kind: "latex",
+            label: loc,
+            location: loc,
+            text: resolved?.text || selection.text,
+            page: selection.page,
+            file: resolved?.file,
+            startLine: resolved?.startLine,
+            endLine: resolved?.endLine,
+          },
+        ],
       });
       return;
     }
@@ -685,14 +752,52 @@ export function WriteStudio({
         /\{\{([a-zA-Z0-9_]+)\}\}/g,
         (_m, key: string) => vars[key] ?? "",
       );
+      const loc = `${source.file}:L${source.startLine}-${source.endLine}`;
+      setRightTab("pi");
       onOpenPiDrawer?.();
       setQueuedPiFix({
         nonce: nextJumpNonce(),
-        prompt,
-        regionImageBase64: snapshotDataUrl,
-        regionLabel: `${elementLabel} (${source.file}:L${source.startLine}-${source.endLine})`,
-        sourceSnippet: source.text,
+        prompt: prompt.trim() || undefined,
+        references: [
+          {
+            id: `ref-${Date.now()}-${nextJumpNonce()}`,
+            kind: "latex",
+            label: `${elementLabel} (${loc})`,
+            location: loc,
+            text: source.text,
+            page: pageNum,
+            file: source.file,
+            startLine: source.startLine,
+            endLine: source.endLine,
+            elementId: element.id,
+          },
+        ],
       });
+      return;
+    }
+
+    if (action.kind === "panel" && action.panelId) {
+      setPendingPanelHandoff({
+        panelId: action.panelId,
+        payload: {
+          sourceBlock: "write",
+          targetBlockId: action.panelId,
+          file: source.file,
+          page: pageNum,
+          element: {
+            ...element,
+            file: source.file,
+            startLine: source.startLine,
+            endLine: source.endLine,
+          },
+          latexSource: source.text,
+          resolvedSvgPath: element.meta?.resolvedSvgPath,
+          actionId: action.id,
+          nonce: Date.now(),
+        },
+      });
+      setRightTab(action.panelId);
+      onOpenRightDrawer?.();
       return;
     }
 
@@ -913,18 +1018,37 @@ export function WriteStudio({
 
   const handleFixWithPi = () => {
     if (!lastCompile) return;
+    const details = (
+      errorDiagnostics.length ? errorDiagnostics : lastCompile.diagnostics
+    )
+      .map((d) => `- ${d.file}:${d.line}: ${d.message}`)
+      .join("\n");
     setQueuedPiFix({
-      nonce: Date.now(),
-      prompt: t("write.fixPrompt", {
-        details: (errorDiagnostics.length
-          ? errorDiagnostics
-          : lastCompile.diagnostics
-        )
-          .map((d) => `- ${d.file}:${d.line}: ${d.message}`)
-          .join("\n"),
-      }),
+      nonce: nextJumpNonce(),
+      prompt: t("write.fixPromptShort"),
+      references: [
+        {
+          id: `ref-diag-${Date.now()}`,
+          kind: "diagnostics",
+          label: t("pi.ref.diagnostics"),
+          text: details,
+        },
+      ],
     });
+    setRightTab("pi");
     onOpenPiDrawer?.();
+  };
+
+  const handleNavigateReference = (ref: ChatContextRef) => {
+    if (ref.file) {
+      if (isMobile) setMobileSubView("editor");
+      void openFile(ref.file, {
+        line: ref.startLine || 1,
+        startLine: ref.startLine,
+        endLine: ref.endLine,
+        select: Boolean(ref.startLine && ref.endLine),
+      });
+    }
   };
 
   const handlePiInsertIntoFile = async (targetFile: string, snippet: string) => {
@@ -994,23 +1118,43 @@ export function WriteStudio({
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
             {activeImage ? (
               <div className="flex-1 min-h-0 flex flex-col px-3 pb-3">
-                <div className="py-1.5 flex items-center justify-between text-[11.5px]">
+                <div className="py-1.5 flex items-center justify-between gap-2 text-[11.5px]">
                   <span className="font-mono-code text-[#1A1A1A] truncate">
                     {activeImage}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveImage(null)}
-                    className="px-2 py-0.5 rounded border border-[#D6D3CC] bg-white text-[11px] text-[#1A1A1A] cursor-pointer shrink-0"
-                  >
-                    ← {activeFileBasename}
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setImageZoom(1)}
+                      className="px-1.5 py-0.5 rounded border border-[#E7E5E0] bg-white font-mono-code text-[10.5px] text-[#6B6862] cursor-pointer"
+                    >
+                      {Math.round(imageZoom * 100)}%
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveImage(null)}
+                      className="px-2 py-0.5 rounded border border-[#D6D3CC] bg-white text-[11px] text-[#1A1A1A] cursor-pointer shrink-0"
+                    >
+                      ← {activeFileBasename}
+                    </button>
+                  </div>
                 </div>
-                <div className="flex-1 min-h-0 overflow-auto rounded-lg border border-[#E7E5E0] bg-[#EFECE6] p-3 flex items-center justify-center">
+                <div
+                  ref={imageContainerRef}
+                  className="flex-1 min-h-0 overflow-auto rounded-lg border border-[#E7E5E0] bg-[#EFECE6] p-3 flex items-center justify-center"
+                >
                   <img
                     src={`/api/raw?path=${encodeURIComponent(activeImage)}`}
                     alt={activeImage}
-                    className="max-w-full max-h-full bg-white border border-[#DFDCD5] rounded"
+                    style={
+                      imageZoom !== 1
+                        ? {
+                            transform: `scale(${imageZoom})`,
+                            transformOrigin: "center center",
+                          }
+                        : undefined
+                    }
+                    className="max-w-full max-h-full bg-white border border-[#DFDCD5] rounded transition-transform duration-75"
                   />
                 </div>
               </div>
@@ -1307,12 +1451,47 @@ export function WriteStudio({
               }}
             />
             <div className="relative w-full h-[84dvh] bg-white rounded-t-2xl shadow-2xl border-t border-[#E7E5E0] flex flex-col overflow-hidden">
-              <div className="px-3.5 py-2 border-b border-[#E7E5E0] bg-[#FAF9F7] flex items-center justify-between shrink-0">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-2 h-2 rounded-full bg-[#166534] shrink-0" />
-                  <span className="text-[12.5px] font-semibold text-[#1A1A1A] truncate">
-                    {t("mobile.piAssistant")} · @{activeFileBasename}
-                  </span>
+              <div className="px-3.5 py-2 border-b border-[#E7E5E0] bg-[#FAF9F7] flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto no-scrollbar">
+                  {sidePanels.length > 0 ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setRightTab("pi")}
+                        className={`px-2 py-0.5 rounded text-[11.5px] font-medium cursor-pointer shrink-0 ${
+                          effectiveRightTab === "pi"
+                            ? "bg-white border border-[#E7E5E0] text-[#2B4C7E]"
+                            : "text-[#6B6862] hover:text-[#1A1A1A]"
+                        }`}
+                      >
+                        {t("app.piButton")}
+                      </button>
+                      {sidePanels.map((panel) => {
+                        const active = effectiveRightTab === panel.id;
+                        return (
+                          <button
+                            key={`mob-w-${panel.pluginId}:${panel.id}`}
+                            type="button"
+                            onClick={() => setRightTab(panel.id)}
+                            className={`px-2 py-0.5 rounded text-[11.5px] font-medium cursor-pointer shrink-0 ${
+                              active
+                                ? "bg-white border border-[#E7E5E0] text-[#2B4C7E]"
+                                : "text-[#6B6862] hover:text-[#1A1A1A]"
+                            }`}
+                          >
+                            {tx(panel.label)}
+                          </button>
+                        );
+                      })}
+                    </>
+                  ) : (
+                    <>
+                      <span className="w-2 h-2 rounded-full bg-[#166534] shrink-0" />
+                      <span className="text-[12.5px] font-semibold text-[#1A1A1A] truncate">
+                        {t("mobile.piAssistant")} · @{activeFileBasename}
+                      </span>
+                    </>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -1321,26 +1500,49 @@ export function WriteStudio({
                     onClosePiDrawer?.();
                   }}
                   aria-label={t("mobile.close")}
-                  className="p-1 rounded hover:bg-[#EAE7E0] text-[#6B6862] cursor-pointer"
+                  className="p-1 rounded hover:bg-[#EAE7E0] text-[#6B6862] cursor-pointer shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
               <div className="flex-1 min-h-0 flex flex-col">
-                <PiAgentPanel
-                  mode="write"
-                  skills={skills}
-                  commands={commands}
-                  piStatus={piStatus}
-                  activeContextLabel={`@${activeFile}`}
-                  activeContextFiles={[activeFile, "references.bib"]}
-                  activeTexFile={activeFile}
-                  queuedAsk={queuedPiFix}
-                  onInsertIntoFile={handlePiInsertIntoFile}
-                  onOpenModelsSettings={onOpenModelsSettings}
-                  onOpenLoginModal={onOpenLoginModal}
-                  onWorkspaceMutated={handlePiWorkspaceMutated}
-                />
+                <div
+                  className={
+                    effectiveRightTab === "pi"
+                      ? "flex-1 min-h-0 flex flex-col"
+                      : "hidden"
+                  }
+                >
+                  <PiAgentPanel
+                    mode="write"
+                    workspaceRoot={workspaceRoot}
+                    skills={skills}
+                    commands={commands}
+                    piStatus={piStatus}
+                    activeContextLabel={`@${activeFile}`}
+                    activeContextFiles={[activeFile, "references.bib"]}
+                    activeTexFile={activeFile}
+                    queuedAsk={queuedPiFix}
+                    onQueuedAskConsumed={() => setQueuedPiFix(null)}
+                    onNavigateReference={handleNavigateReference}
+                    onInsertIntoFile={handlePiInsertIntoFile}
+                    onOpenModelsSettings={onOpenModelsSettings}
+                    onOpenLoginModal={onOpenLoginModal}
+                    onWorkspaceMutated={handlePiWorkspaceMutated}
+                  />
+                </div>
+                {activeSidePanel && (
+                  <div className="flex-1 min-h-0 flex flex-col">
+                    <SidePanelIframe
+                      panel={activeSidePanel}
+                      pendingHandoff={pendingPanelHandoff}
+                      onInsertTex={onInsertTex}
+                      onReplaceTex={onReplaceTex}
+                      onRefreshWorkspace={onRefreshTree}
+                      onOpenModelsSettings={onOpenModelsSettings}
+                    />
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -1541,19 +1743,39 @@ export function WriteStudio({
           <div className="flex-1 min-h-0 flex flex-col bg-[#EFECE6]">
             <div className="h-9 px-3 bg-white border-b border-[#E7E5E0] flex items-center justify-between text-[12px]">
               <span className="font-mono-code text-[#1A1A1A]">{activeImage}</span>
-              <button
-                type="button"
-                onClick={() => setActiveImage(null)}
-                className="px-2.5 py-1 rounded border border-[#D6D3CC] bg-white hover:bg-[#F3F1EC] text-[11.5px] text-[#1A1A1A] cursor-pointer"
-              >
-                ← {activeFileBasename}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setImageZoom(1)}
+                  className="px-2 py-0.5 rounded border border-[#E7E5E0] bg-[#FAF9F7] hover:bg-[#F3F1EC] font-mono-code text-[11px] text-[#6B6862] cursor-pointer"
+                >
+                  {Math.round(imageZoom * 100)}%
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveImage(null)}
+                  className="px-2.5 py-1 rounded border border-[#D6D3CC] bg-white hover:bg-[#F3F1EC] text-[11.5px] text-[#1A1A1A] cursor-pointer"
+                >
+                  ← {activeFileBasename}
+                </button>
+              </div>
             </div>
-            <div className="flex-1 min-h-0 overflow-auto p-6 flex items-center justify-center">
+            <div
+              ref={imageContainerRef}
+              className="flex-1 min-h-0 overflow-auto p-6 flex items-center justify-center"
+            >
               <img
                 src={`/api/raw?path=${encodeURIComponent(activeImage)}`}
                 alt={activeImage}
-                className="max-w-full max-h-full bg-white border border-[#DFDCD5] shadow-xs rounded"
+                style={
+                  imageZoom !== 1
+                    ? {
+                        transform: `scale(${imageZoom})`,
+                        transformOrigin: "center center",
+                      }
+                    : undefined
+                }
+                className="max-w-full max-h-full bg-white border border-[#DFDCD5] shadow-xs rounded transition-transform duration-75"
               />
             </div>
           </div>
@@ -1710,7 +1932,7 @@ export function WriteStudio({
         </>
       )}
 
-      {/* 4. Toggleable Resizable Right Pi Drawer */}
+      {/* 4. Toggleable Resizable Right Sidebar (Pi + Side Panels) */}
       {(showPiDrawer || queuedPiFix) && (
         <>
           <SplitHandle
@@ -1719,21 +1941,96 @@ export function WriteStudio({
             onReset={resetPiWidth}
             title="Drag to resize Pi drawer"
           />
-          <div style={{ width: `${piWidth}px` }} className="shrink-0 h-full">
-            <PiAgentPanel
-              mode="write"
-              skills={skills}
-              commands={commands}
-              piStatus={piStatus}
-              activeContextLabel={`@${activeFile}`}
-              activeContextFiles={[activeFile, "references.bib"]}
-              activeTexFile={activeFile}
-              queuedAsk={queuedPiFix}
-              onInsertIntoFile={handlePiInsertIntoFile}
-              onOpenModelsSettings={onOpenModelsSettings}
-              onOpenLoginModal={onOpenLoginModal}
-              onWorkspaceMutated={handlePiWorkspaceMutated}
-            />
+          <div
+            style={{ width: `${piWidth}px` }}
+            className="shrink-0 h-full flex flex-col min-h-0 bg-white border-l border-[#E7E5E0]"
+          >
+            {sidePanels.length > 0 && (
+              <div className="h-8 px-2 border-b border-[#E7E5E0] bg-[#FAF9F7] flex items-center justify-between gap-1.5 shrink-0">
+                <div className="flex items-center gap-1 min-w-0 overflow-x-auto no-scrollbar">
+                  <button
+                    type="button"
+                    onClick={() => setRightTab("pi")}
+                    className={`px-2 py-0.5 rounded text-[11.5px] font-medium transition-colors cursor-pointer shrink-0 ${
+                      effectiveRightTab === "pi"
+                        ? "bg-white border border-[#E7E5E0] text-[#2B4C7E]"
+                        : "text-[#6B6862] hover:text-[#1A1A1A]"
+                    }`}
+                  >
+                    {t("app.piButton")}
+                  </button>
+                  {sidePanels.map((panel) => {
+                    const active = effectiveRightTab === panel.id;
+                    return (
+                      <button
+                        key={`w-${panel.pluginId}:${panel.id}`}
+                        type="button"
+                        onClick={() => setRightTab(panel.id)}
+                        title={
+                          panel.description
+                            ? tx(panel.description)
+                            : tx(panel.label)
+                        }
+                        className={`px-2 py-0.5 rounded text-[11.5px] font-medium transition-colors cursor-pointer shrink-0 ${
+                          active
+                            ? "bg-white border border-[#E7E5E0] text-[#2B4C7E]"
+                            : "text-[#6B6862] hover:text-[#1A1A1A]"
+                        }`}
+                      >
+                        {tx(panel.label)}
+                      </button>
+                    );
+                  })}
+                </div>
+                {onClosePiDrawer && (
+                  <button
+                    type="button"
+                    onClick={onClosePiDrawer}
+                    aria-label={t("mobile.close")}
+                    className="p-0.5 rounded text-[#8A867E] hover:text-[#1A1A1A] hover:bg-[#EAE7E0] cursor-pointer shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            )}
+            <div
+              className={
+                effectiveRightTab === "pi"
+                  ? "flex-1 min-h-0 flex flex-col"
+                  : "hidden"
+              }
+            >
+              <PiAgentPanel
+                mode="write"
+                workspaceRoot={workspaceRoot}
+                skills={skills}
+                commands={commands}
+                piStatus={piStatus}
+                activeContextLabel={`@${activeFile}`}
+                activeContextFiles={[activeFile, "references.bib"]}
+                activeTexFile={activeFile}
+                queuedAsk={queuedPiFix}
+                onQueuedAskConsumed={() => setQueuedPiFix(null)}
+                onNavigateReference={handleNavigateReference}
+                onInsertIntoFile={handlePiInsertIntoFile}
+                onOpenModelsSettings={onOpenModelsSettings}
+                onOpenLoginModal={onOpenLoginModal}
+                onWorkspaceMutated={handlePiWorkspaceMutated}
+              />
+            </div>
+            {activeSidePanel && (
+              <div className="flex-1 min-h-0 flex flex-col">
+                <SidePanelIframe
+                  panel={activeSidePanel}
+                  pendingHandoff={pendingPanelHandoff}
+                  onInsertTex={onInsertTex}
+                  onReplaceTex={onReplaceTex}
+                  onRefreshWorkspace={onRefreshTree}
+                  onOpenModelsSettings={onOpenModelsSettings}
+                />
+              </div>
+            )}
           </div>
         </>
       )}

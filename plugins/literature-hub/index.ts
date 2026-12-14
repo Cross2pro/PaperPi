@@ -5,7 +5,10 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import {
   definePaperPiSurface,
+  serveFileResponse,
   type VersionArchiveItem,
+  type VersionArchivedAsset,
+  type VersionAssetUpload,
   type VersionParticipantChangeSummary,
   type VersionParticipantContext,
   type VersionParticipantCurrentStatus,
@@ -28,13 +31,16 @@ import {
   listAllAnnotations,
   listLibraryPapers,
   listPaperAnnotations,
+  readAnnotationAsset,
   replaceAllAnnotations,
   restorePaperAnnotation,
   updateAnnotationReply,
   updateLibraryPaper,
   updatePaperAnnotation,
   upsertLibraryPaper,
+  writeAnnotationAsset,
   type AnnotationKind,
+  type CreatePaperAnnotationInput,
   type PaperAnnotation,
   type PaperAnnotationPatch,
   type PaperStatus,
@@ -484,7 +490,7 @@ export const paperpi = definePaperPiSurface({
 
     const createAnnotationWithHooks = async (
       paperId: string,
-      draft: Omit<PaperAnnotation, "id" | "paperId" | "createdAt">,
+      draft: CreatePaperAnnotationInput,
     ): Promise<PaperAnnotation> => {
       if (!ctx.workspaceRoot) {
         throw new Error("No workspace folder is open.");
@@ -686,7 +692,11 @@ export const paperpi = definePaperPiSurface({
           paperTitles[p.id] = p.title;
         }
 
-        const items: VersionArchiveItem[] = annotations.map((ann) => {
+        const items: VersionArchiveItem[] = [];
+        const assets: VersionAssetUpload[] = [];
+        const seenAssets = new Set<string>();
+
+        for (const ann of annotations) {
           const paperTitle = paperMap.get(ann.paperId)?.title || ann.paperId;
           const replyLines = (ann.replies || []).map(
             (r) => `${r.author ? `${r.author}: ` : ""}${r.body}`,
@@ -704,7 +714,24 @@ export const paperpi = definePaperPiSurface({
             ann.resolved ? "resolved" : "",
           ].filter(Boolean);
 
-          return {
+          let assetKey: string | undefined;
+          if (ann.imageAsset) {
+            const safeName = path.basename(ann.imageAsset);
+            const asset = await readAnnotationAsset(vCtx.workspaceRoot, safeName);
+            if (asset && asset.bytes.byteLength > 0) {
+              assetKey = `annotation-assets/${safeName}`;
+              if (!seenAssets.has(assetKey)) {
+                seenAssets.add(assetKey);
+                assets.push({
+                  key: assetKey,
+                  mimeType: asset.mimeType,
+                  bytes: asset.bytes,
+                });
+              }
+            }
+          }
+
+          items.push({
             id: ann.id,
             title: `${paperTitle} · p.${ann.page}`,
             subtitle: subtitleParts.join(" · "),
@@ -714,6 +741,7 @@ export const paperpi = definePaperPiSurface({
               ...(ann.tag ? [ann.tag] : []),
               ann.paperId.startsWith("workspace-") ? "manuscript" : "library",
             ],
+            ...(assetKey ? { assetKey } : {}),
             meta: {
               paperId: ann.paperId,
               paperTitle,
@@ -722,23 +750,25 @@ export const paperpi = definePaperPiSurface({
               text: ann.text,
               note: ann.note,
               anchorLabel: ann.anchorLabel,
+              ...(ann.imageAsset ? { imageAsset: ann.imageAsset } : {}),
               replies: ann.replies || [],
               resolved: Boolean(ann.resolved),
               isManuscript: ann.paperId.startsWith("workspace-"),
             },
             timestamp: ann.updatedAt || ann.createdAt,
-          };
-        });
+          });
+        }
 
         const resolvedCount = annotations.filter((a) => Boolean(a.resolved)).length;
         return {
           state: { annotations, paperTitles },
           items,
-          assets: [],
+          assets,
           stats: {
             annotationCount: annotations.length,
             openCount: annotations.length - resolvedCount,
             resolvedCount,
+            assetCount: assets.length,
           },
         };
       },
@@ -889,7 +919,7 @@ export const paperpi = definePaperPiSurface({
       async recoverItem(
         itemId: string,
         archivedState: unknown,
-        _archivedAssets,
+        archivedAssets: VersionArchivedAsset[],
         vCtx: VersionParticipantContext,
       ) {
         const annotations =
@@ -901,6 +931,19 @@ export const paperpi = definePaperPiSurface({
             ok: false,
             message: `Archived annotation not found: ${itemId}`,
           };
+        }
+
+        if (target.imageAsset) {
+          const safeName = path.basename(target.imageAsset);
+          const archivedAsset = archivedAssets.find(
+            (a) => a.key === `annotation-assets/${safeName}`,
+          );
+          if (archivedAsset) {
+            const bytes = await vCtx.readArchivedAsset(archivedAsset.hash);
+            if (bytes) {
+              await writeAnnotationAsset(vCtx.workspaceRoot, safeName, bytes);
+            }
+          }
         }
 
         const existingLive = await listAllAnnotations(vCtx.workspaceRoot);
@@ -945,12 +988,23 @@ export const paperpi = definePaperPiSurface({
 
       async restoreAll(
         archivedState: unknown,
-        _archivedAssets,
+        archivedAssets: VersionArchivedAsset[],
         vCtx: VersionParticipantContext,
       ) {
         const annotations =
           (archivedState as { annotations?: PaperAnnotation[] } | null)
             ?.annotations || [];
+        const assetByKey = new Map(archivedAssets.map((a) => [a.key, a]));
+        for (const ann of annotations) {
+          if (!ann.imageAsset) continue;
+          const safeName = path.basename(ann.imageAsset);
+          const archivedAsset = assetByKey.get(`annotation-assets/${safeName}`);
+          if (!archivedAsset) continue;
+          const bytes = await vCtx.readArchivedAsset(archivedAsset.hash);
+          if (bytes) {
+            await writeAnnotationAsset(vCtx.workspaceRoot, safeName, bytes);
+          }
+        }
         const restoredCount = await replaceAllAnnotations(
           vCtx.workspaceRoot,
           annotations,
@@ -1116,13 +1170,11 @@ export const paperpi = definePaperPiSurface({
       if (!target || !target.relPath) {
         return Response.json({ error: "PDF not found for this paper" }, { status: 404 });
       }
-      const bytes = await ctx.readBinary(target.relPath);
-      return new Response(Buffer.from(bytes), {
-        status: 200,
-        headers: {
-          "Content-Type": "application/pdf",
-          "Cache-Control": "no-store",
-        },
+      const pdfAbs = ctx.resolveWorkspacePath(target.relPath);
+      return serveFileResponse(pdfAbs, {
+        request: req.rawRequest,
+        contentType: "application/pdf",
+        cacheControl: "private, max-age=3600, must-revalidate",
       });
     });
 
@@ -1131,12 +1183,26 @@ export const paperpi = definePaperPiSurface({
     }));
 
     api.registerRoute("POST", "/papers/:id/annotations", async (req) => {
-      const body = (req.body || {}) as Omit<
-        PaperAnnotation,
-        "id" | "paperId" | "createdAt"
-      >;
+      const body = (req.body || {}) as CreatePaperAnnotationInput;
       const annotation = await createAnnotationWithHooks(req.params.id, body);
       return { status: 201, body: { annotation } };
+    });
+
+    api.registerRoute("GET", "/annotation-assets/:filename", async (req) => {
+      const asset = await readAnnotationAsset(
+        ctx.workspaceRoot,
+        req.params.filename,
+      );
+      if (!asset) {
+        return Response.json({ error: "Asset not found" }, { status: 404 });
+      }
+      return new Response(Buffer.from(asset.bytes), {
+        status: 200,
+        headers: {
+          "Content-Type": asset.mimeType,
+          "Cache-Control": "public, max-age=31536000, immutable",
+        },
+      });
     });
 
     api.registerRoute("PATCH", "/papers/:id/annotations/:annId", async (req) => {

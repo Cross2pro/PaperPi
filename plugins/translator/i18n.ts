@@ -1,0 +1,131 @@
+import type { LocaleFragment } from "../../sdk/index.ts";
+
+export const TRANSLATOR_ZH_CN: LocaleFragment = {
+  textOverrides: {
+    "Academic Translator": "学术翻译",
+    "Pi Harness showcase plugin: academic & LaTeX-aware translator with customizable provider/model sources, vision box translation, and glossary support.":
+      "Pi Harness 能力样板插件：支持自定义模型供应商 / 端点、LaTeX 公式与引用保留、框选截图多模态翻译与术语表对齐的学术翻译工作台。",
+    Translator: "学术翻译",
+    "Academic translator powered by Pi Harness with custom provider & model sources":
+      "基于 Pi Harness 构建的学术翻译工作台，支持自定义模型源与多模态框选翻译",
+    "PaperPi · Academic Translator": "PaperPi · 学术翻译",
+    "Pi Harness Showcase · Academic Translator": "Pi Harness 样板间 · 学术翻译",
+    Translate: "翻译",
+    "Translate element": "翻译该元素",
+    "Open this LaTeX element and snapshot in Academic Translator":
+      "在右侧学术翻译侧边栏中翻译此 LaTeX 元素",
+    "Translate this LaTeX element in the right-sidebar Academic Translator":
+      "在右侧学术翻译侧边栏中翻译此 LaTeX 元素",
+    "Minimalist academic translator right sidebar powered by Pi Harness":
+      "极简学术翻译右侧边栏，基于 Pi Harness 构建，支持自定义模型源",
+    "Translate selection or boxed region in Academic Translator":
+      "在右侧学术翻译侧栏中翻译当前选区或框选截图",
+    "Translate this annotation in Academic Translator":
+      "在右侧学术翻译侧栏中翻译此批注",
+    "Use Academic Translator": "使用学术翻译",
+    "Configure Translator model sources": "配置学术翻译模型源",
+    "Translate text using Academic Translator's configured Pi model source":
+      "使用学术翻译当前配置的模型源翻译文本",
+    "Configure translation defaults and Pi Harness execution mode. Manage custom providers/models inside the Translator workbench.":
+      "配置默认翻译目标语言、风格与 Pi Harness 执行模式；可在学术翻译侧边栏顶部配置自定义供应商与模型源。",
+    "Default Target Language": "默认目标语言",
+    "Target language when translating papers and LaTeX passages.":
+      "翻译文献选区或 LaTeX 段落时的默认目标语言。",
+    "Default Style": "默认译文风格",
+    "Tone and formatting preset for Academic Translator.":
+      "学术翻译的默认行文风格与 LaTeX 保留策略。",
+    "Pi Harness Mode": "Pi Harness 执行模式",
+    "Choose Fast direct model streaming (`ctx.pi.complete`) or Agent read-only tool loop (`ctx.pi.runAgent` with read/grep/find/ls + glossary).":
+      "选择极速直连流式调用 (`ctx.pi.complete`) 或只读上下文 Agent 模式 (`ctx.pi.runAgent`，可用 read/grep/find/ls 与术语表)。",
+    "Preserve LaTeX & Math": "保留 LaTeX 公式与引用",
+    "Test Active Source": "测试当前模型源",
+    "Model Source": "模型源",
+    "Follow PaperPi Default": "跟随 PaperPi 默认",
+    "Pi Configured Provider": "Pi 已配置供应商",
+    "Custom Endpoint / Source": "自定义供应商 / 模型源",
+    "Use PaperPi's active global provider and model":
+      "直接使用 PaperPi 当前全局激活的 Pi 供应商与模型",
+    "Pick any provider & model discovered by Pi Harness":
+      "从 Pi Harness 已发现的所有供应商与模型中独立指定",
+    "Configure OpenAI / DeepSeek / Anthropic / Gemini / Ollama / Proxy endpoints":
+      "独立配置 OpenAI / DeepSeek / Anthropic / Gemini / Ollama / 中转站等兼容端点",
+    "Fast (Pi Complete)": "极速 (Pi Complete)",
+    "Agent (Pi Tools + Glossary)": "智能体 (Pi Agent)",
+    "Fast": "极速",
+    "Agent": "智能体",
+    "Configure Source": "配置",
+    "Source": "原文",
+    "Output": "译文",
+    "Hide Config": "收起",
+    "Test Connection": "测试连接",
+    "Testing…": "测试中…",
+    "Add Custom Source": "新增自定义模型源",
+    "Save Source": "保存模型源",
+    "Update Source": "更新模型源",
+    "Saved Custom Sources": "已保存的自定义模型源",
+    "No custom sources yet. Add one below or pick a quick preset.":
+      "暂无自定义模型源，请在下方添加或点击预设快速填入。",
+    "Quick Presets": "常用预设",
+    "Source Name": "名称",
+    "API Protocol": "接口协议",
+    "Base URL": "接口地址 (Base URL)",
+    "Model ID": "模型 ID",
+    "API Key": "API 密钥",
+    "Leave blank to keep saved key or for local keyless endpoints":
+      "留空则保留已存密钥，或用于 Ollama 等本地免密端点",
+    "Custom Headers (JSON, optional)": "自定义请求头 (JSON，可选)",
+    "Supports Vision (box-select image translation)": "支持视觉多模态（框选截图翻译）",
+    "Clear Saved Key": "清除已存密钥",
+    "Saved key": "已保存密钥",
+    "Apply Selection": "应用当前选择",
+    "Source Language": "源语言",
+    "Target Language": "目标语言",
+    Swap: "互换",
+    Style: "风格",
+    Academic: "学术",
+    Natural: "自然",
+    Concise: "简明",
+    "LaTeX Source": "LaTeX",
+    "Preserve LaTeX": "保留 LaTeX",
+    "Paste text or send from PDF selection / box-select…":
+      "输入或粘贴需要翻译的学术文本 / LaTeX，或从左侧选区发送…",
+    "Paste English/Chinese academic text, LaTeX equations, or capture a PDF selection/box region…":
+      "输入或粘贴需要翻译的学术文本 / LaTeX，或从左侧选区发送…",
+    "Attached PDF Snapshot": "框选截图",
+    "Remove image": "移除截图",
+    Stop: "停止",
+    "Translating…": "翻译中…",
+    "Translation Output": "翻译结果",
+    Copy: "复制",
+    Copied: "已复制",
+    "Insert into .tex": "插入 .tex",
+    "Replace Block": "替换块",
+    "Replace LaTeX Block": "替换当前 LaTeX 块",
+    Clear: "清空",
+    Back: "返回",
+    Workspace: "翻译",
+    Glossary: "术语",
+    "Translation History": "历史",
+    "Source Term": "原文术语",
+    "Target Term": "目标译法",
+    "Note (optional)": "备注（可选）",
+    "Add Term": "添加术语",
+    "No glossary terms yet. Terms added here are injected into Pi Harness prompts.":
+      "暂无术语条目。添加后将在翻译时自动注入 Pi Harness 提示词以保持术语统一。",
+    "Clear History": "清空历史",
+    "No translation history yet.": "暂无翻译记录。",
+    "Reuse": "重新载入",
+    "Provider": "供应商",
+    "Model": "模型",
+    "Select Pi Provider": "选择 Pi 供应商",
+    "Select Pi Model": "选择模型（或手动输入模型 ID）",
+    "Manual Model ID override": "或手动输入模型 ID",
+    "Pi Harness Execution": "Pi Harness 执行细节",
+    "Tools Called": "Agent 调用的工具",
+    "Default": "默认",
+    "Configured": "已配置",
+    "Needs Auth": "待鉴权",
+    "Edit": "编辑",
+    "Delete": "删除",
+  },
+};

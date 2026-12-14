@@ -50,11 +50,19 @@ export interface PaperAnnotation {
   color?: string;
   tag?: string;
   anchorLabel?: string;
+  imageAsset?: string;
   replies?: AnnotationReply[];
   resolved?: boolean;
   createdAt: string;
   updatedAt?: string;
 }
+
+export type CreatePaperAnnotationInput = Omit<
+  PaperAnnotation,
+  "id" | "paperId" | "createdAt"
+> & {
+  imageBase64?: string;
+};
 
 export type PaperAnnotationPatch = Partial<
   Pick<
@@ -83,6 +91,37 @@ interface StoredPaperMeta {
 
 const INDEX_REL = ".paperpi/library-index.json";
 const ANNOTATIONS_REL = ".paperpi/annotations.json";
+const ANNOTATION_ASSETS_DIR_REL = ".paperpi/annotation-assets";
+
+const ANNOTATION_ASSET_MIME: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+};
+
+function decodeImageDataUrl(
+  raw: string,
+): { bytes: Uint8Array; ext: string } | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const match = trimmed.match(/^data:image\/([a-zA-Z0-9.+-]+);base64,(.+)$/s);
+  let ext = "png";
+  let b64 = trimmed;
+  if (match) {
+    const sub = match[1].toLowerCase();
+    if (sub === "jpeg" || sub === "jpg") ext = "jpg";
+    else if (sub === "webp") ext = "webp";
+    else ext = "png";
+    b64 = match[2];
+  }
+  try {
+    const buf = Buffer.from(b64, "base64");
+    return buf.byteLength > 0 ? { bytes: new Uint8Array(buf), ext } : null;
+  } catch {
+    return null;
+  }
+}
 
 async function readJson<T>(
   workspaceRoot: string,
@@ -436,12 +475,29 @@ function normalizeAnnotationKind(raw: unknown): AnnotationKind {
 export async function createPaperAnnotation(
   workspaceRoot: string,
   paperId: string,
-  input: Omit<PaperAnnotation, "id" | "paperId" | "createdAt">,
+  input: CreatePaperAnnotationInput,
 ): Promise<PaperAnnotation> {
   const all = await readJson<PaperAnnotation[]>(workspaceRoot, ANNOTATIONS_REL, []);
   const now = new Date().toISOString();
+  const id = crypto.randomUUID();
+
+  let imageAsset =
+    input.imageAsset && input.imageAsset.trim()
+      ? path.basename(input.imageAsset.trim())
+      : undefined;
+  if (input.imageBase64) {
+    const decoded = decodeImageDataUrl(input.imageBase64);
+    if (decoded) {
+      const assetName = `${id}.${decoded.ext}`;
+      const assetDir = path.resolve(workspaceRoot, ANNOTATION_ASSETS_DIR_REL);
+      await fsp.mkdir(assetDir, { recursive: true });
+      await fsp.writeFile(path.join(assetDir, assetName), decoded.bytes);
+      imageAsset = assetName;
+    }
+  }
+
   const ann: PaperAnnotation = {
-    id: crypto.randomUUID(),
+    id,
     paperId,
     page: Number(input.page || 1),
     kind: normalizeAnnotationKind(input.kind),
@@ -453,6 +509,7 @@ export async function createPaperAnnotation(
     ...(input.anchorLabel && input.anchorLabel.trim()
       ? { anchorLabel: input.anchorLabel.trim() }
       : {}),
+    ...(imageAsset ? { imageAsset } : {}),
     replies: Array.isArray(input.replies) ? input.replies : [],
     resolved: Boolean(input.resolved),
     createdAt: now,
@@ -602,12 +659,64 @@ export async function deletePaperAnnotation(
   annId: string,
 ): Promise<boolean> {
   const all = await readJson<PaperAnnotation[]>(workspaceRoot, ANNOTATIONS_REL, []);
+  const target = all.find((a) => a.paperId === paperId && a.id === annId);
+  if (!target) return false;
   const next = all.filter(
     (a) => !(a.paperId === paperId && a.id === annId),
   );
-  if (next.length === all.length) return false;
   await writeJson(workspaceRoot, ANNOTATIONS_REL, next);
+  if (target.imageAsset) {
+    const safeName = path.basename(target.imageAsset);
+    const assetsRoot = path.resolve(workspaceRoot, ANNOTATION_ASSETS_DIR_REL);
+    const assetAbs = path.resolve(assetsRoot, safeName);
+    if (assetAbs.startsWith(assetsRoot + path.sep) && fs.existsSync(assetAbs)) {
+      await fsp.rm(assetAbs, { force: true });
+    }
+  }
   return true;
+}
+
+export async function readAnnotationAsset(
+  workspaceRoot: string,
+  filename: string,
+): Promise<{ bytes: Uint8Array; mimeType: string } | null> {
+  if (!workspaceRoot || !filename) return null;
+  const safeName = path.basename(filename);
+  if (!safeName || safeName !== filename || safeName.includes("..")) {
+    return null;
+  }
+  const assetsRoot = path.resolve(workspaceRoot, ANNOTATION_ASSETS_DIR_REL);
+  const abs = path.resolve(assetsRoot, safeName);
+  if (!abs.startsWith(assetsRoot + path.sep) || !fs.existsSync(abs)) {
+    return null;
+  }
+  const ext = path.extname(safeName).toLowerCase();
+  const mimeType = ANNOTATION_ASSET_MIME[ext] || "image/png";
+  return {
+    bytes: new Uint8Array(await fsp.readFile(abs)),
+    mimeType,
+  };
+}
+
+export async function writeAnnotationAsset(
+  workspaceRoot: string,
+  filename: string,
+  bytes: Uint8Array,
+): Promise<void> {
+  if (!workspaceRoot || !filename) {
+    throw new Error("workspaceRoot and filename are required.");
+  }
+  const safeName = path.basename(filename);
+  if (!safeName || safeName !== filename || safeName.includes("..")) {
+    throw new Error(`Invalid annotation asset filename: ${filename}`);
+  }
+  const assetsRoot = path.resolve(workspaceRoot, ANNOTATION_ASSETS_DIR_REL);
+  const abs = path.resolve(assetsRoot, safeName);
+  if (!abs.startsWith(assetsRoot + path.sep)) {
+    throw new Error(`Annotation asset path outside assets directory: ${filename}`);
+  }
+  await fsp.mkdir(assetsRoot, { recursive: true });
+  await fsp.writeFile(abs, bytes);
 }
 
 export async function listAllAnnotations(

@@ -3,6 +3,8 @@ import fs from "node:fs";
 
 export type TunnelProvider = "cloudflared-named" | "cloudflared";
 
+export type TunnelProtocol = "auto" | "http2" | "quic";
+
 export type TunnelState = "stopped" | "starting" | "running" | "error";
 
 export interface TunnelBinaryInfo {
@@ -203,6 +205,7 @@ export class TunnelManager {
     localPort: number;
     customPublicUrl?: string;
     tunnelToken?: string;
+    protocol?: TunnelProtocol;
     onUpdate?: (snap: TunnelStatusSnapshot) => void;
   }): Promise<TunnelStatusSnapshot> {
     if (this.child || this.state === "running" || this.state === "starting") {
@@ -230,6 +233,7 @@ export class TunnelManager {
     localPort: number;
     customPublicUrl?: string;
     tunnelToken?: string;
+    protocol?: TunnelProtocol;
   }): Promise<TunnelStatusSnapshot> {
     const info = detectCloudflared();
     if (!info.detected || !info.path) {
@@ -252,9 +256,15 @@ export class TunnelManager {
       throw new Error(msg);
     }
 
+    const args = ["tunnel", "--no-autoupdate"];
+    if (opts.protocol && opts.protocol !== "auto") {
+      args.push("--protocol", opts.protocol);
+    }
+    args.push("run", "--token", token);
+
     return this.spawnAndAwaitReady({
       command: info.path,
-      args: ["tunnel", "--no-autoupdate", "run", "--token", token],
+      args,
       secret: token,
       graceMs: NAMED_TUNNEL_GRACE_MS,
       readyRegex: /Registered tunnel connection|Connection .* registered/i,
@@ -264,9 +274,10 @@ export class TunnelManager {
 
   private async startQuickTunnelWithRetry(opts: {
     localPort: number;
+    protocol?: TunnelProtocol;
   }): Promise<TunnelStatusSnapshot> {
     try {
-      return await this.startQuickTunnelOnce(opts.localPort);
+      return await this.startQuickTunnelOnce(opts.localPort, opts.protocol);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (!this.stopRequested && isCloudflareRateLimitError(msg)) {
@@ -279,7 +290,7 @@ export class TunnelManager {
           throw new Error("Tunnel startup cancelled.");
         }
         try {
-          return await this.startQuickTunnelOnce(opts.localPort);
+          return await this.startQuickTunnelOnce(opts.localPort, opts.protocol);
         } catch (err2) {
           const msg2 = err2 instanceof Error ? err2.message : String(err2);
           if (isCloudflareRateLimitError(msg2)) {
@@ -297,7 +308,10 @@ export class TunnelManager {
     }
   }
 
-  private startQuickTunnelOnce(localPort: number): Promise<TunnelStatusSnapshot> {
+  private startQuickTunnelOnce(
+    localPort: number,
+    protocol?: TunnelProtocol,
+  ): Promise<TunnelStatusSnapshot> {
     const info = detectCloudflared();
     if (!info.detected || !info.path) {
       const msg =
@@ -309,14 +323,15 @@ export class TunnelManager {
       return Promise.reject(new Error(msg));
     }
 
+    const args = ["tunnel", "--no-autoupdate"];
+    if (protocol && protocol !== "auto") {
+      args.push("--protocol", protocol);
+    }
+    args.push("--url", `http://127.0.0.1:${localPort}`);
+
     return this.spawnAndAwaitUrl({
       command: info.path,
-      args: [
-        "tunnel",
-        "--no-autoupdate",
-        "--url",
-        `http://127.0.0.1:${localPort}`,
-      ],
+      args,
       timeoutMs: QUICK_TUNNEL_TIMEOUT_MS,
       extractUrl: (line) => {
         const m = /https:\/\/[a-z0-9-]+\.trycloudflare\.com\b/i.exec(line);

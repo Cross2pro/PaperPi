@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PaperPi</title>
+    <style>
+      :root {
+        --bg: #f9f8f6;
+        --surface: #ffffff;
+        --border: #e7e5e0;
+        --ink: #1a1a1a;
+        --muted: #6b6862;
+        --accent: #2b4c7e;
+        --err-bg: #fdecec;
+        --err-border: #f5c2c0;
+        --err-ink: #b42318;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      body {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+      }
+
+      .card {
+        width: 100%;
+        max-width: 520px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 28px 32px;
+        box-shadow: 0 2px 10px rgba(26, 26, 26, 0.04);
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .mark {
+        width: 38px;
+        height: 38px;
+        border-radius: 10px;
+        background: var(--accent);
+        color: #ffffff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 22px;
+        font-weight: 600;
+        flex-shrink: 0;
+      }
+
+      .title {
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+
+      .subtitle {
+        margin-top: 2px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+
+      .status-row {
+        margin-top: 20px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+
+      .spinner {
+        width: 15px;
+        height: 15px;
+        border-radius: 50%;
+        border: 2px solid var(--border);
+        border-top-color: var(--accent);
+        animation: spin 0.8s linear infinite;
+        flex-shrink: 0;
+      }
+
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      .error-box {
+        display: none;
+        margin-top: 18px;
+        padding: 12px 14px;
+        border-radius: 8px;
+        background: var(--err-bg);
+        border: 1px solid var(--err-border);
+        color: var(--err-ink);
+        font-size: 12.5px;
+        line-height: 1.5;
+      }
+
+      .error-box.visible {
+        display: block;
+      }
+
+      .logs {
+        margin: 10px 0 0;
+        padding: 10px;
+        border-radius: 6px;
+        background: #ffffff;
+        border: 1px solid var(--border);
+        color: var(--ink);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+        font-size: 11px;
+        line-height: 1.45;
+        max-height: 160px;
+        overflow: auto;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+
+      .actions {
+        margin-top: 12px;
+        display: flex;
+        justify-content: flex-end;
+      }
+
+      button {
+        border: 0;
+        border-radius: 7px;
+        background: var(--accent);
+        color: #ffffff;
+        padding: 7px 14px;
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+
+      button:hover {
+        opacity: 0.92;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="brand">
+        <div class="mark">π</div>
+        <div>
+          <div class="title">PaperPi</div>
+          <div class="subtitle">Minimalist Paper IDE &amp; Pi Microkernel</div>
+        </div>
+      </div>
+
+      <div id="statusRow" class="status-row">
+        <div id="spinner" class="spinner"></div>
+        <span id="statusText">Starting PaperPi Kernel…</span>
+      </div>
+
+      <div id="errorBox" class="error-box">
+        <div id="errorMessage"></div>
+        <pre id="errorLogs" class="logs" hidden></pre>
+        <div class="actions">
+          <button id="retryBtn" type="button">Retry</button>
+        </div>
+      </div>
+    </main>
+
+    <script>
+      const statusText = document.getElementById("statusText");
+      const spinner = document.getElementById("spinner");
+      const errorBox = document.getElementById("errorBox");
+      const errorMessage = document.getElementById("errorMessage");
+      const errorLogs = document.getElementById("errorLogs");
+      const retryBtn = document.getElementById("retryBtn");
+
+      async function invokeTauri(cmd, args) {
+        if (!window.__TAURI_INTERNALS__ || typeof window.__TAURI_INTERNALS__.invoke !== "function") {
+          return null;
+        }
+        return window.__TAURI_INTERNALS__.invoke(cmd, args);
+      }
+
+      function renderStatus(boot) {
+        if (!boot) return;
+        if (boot.state === "error") {
+          spinner.style.display = "none";
+          statusText.textContent = "PaperPi Kernel failed to start";
+          errorBox.classList.add("visible");
+          errorMessage.textContent = boot.error || "Unknown startup error.";
+          if (Array.isArray(boot.log_tail) && boot.log_tail.length > 0) {
+            errorLogs.hidden = false;
+            errorLogs.textContent = boot.log_tail.join("\n");
+          } else {
+            errorLogs.hidden = true;
+          }
+          return;
+        }
+
+        errorBox.classList.remove("visible");
+        spinner.style.display = "block";
+        if (boot.state === "ready" && boot.port) {
+          statusText.textContent = "Kernel ready on 127.0.0.1:" + boot.port + " — opening studio…";
+        } else if (boot.state === "dev") {
+          statusText.textContent = "Development kernel mode active…";
+        } else {
+          statusText.textContent = "Starting PaperPi Kernel…";
+        }
+      }
+
+      async function pollBootState() {
+        try {
+          const boot = await invokeTauri("get_kernel_boot_state");
+          renderStatus(boot);
+          if (boot && boot.state === "ready" && boot.port) {
+            const target = "http://127.0.0.1:" + boot.port + "/";
+            if (window.location.href !== target) {
+              window.location.replace(target);
+              return;
+            }
+          }
+        } catch (err) {
+          renderStatus({ state: "error", error: String(err), log_tail: [] });
+        }
+      }
+
+      retryBtn.addEventListener("click", async () => {
+        spinner.style.display = "block";
+        errorBox.classList.remove("visible");
+        statusText.textContent = "Retrying PaperPi Kernel…";
+        try {
+          await invokeTauri("retry_kernel_boot");
+        } catch (err) {
+          renderStatus({ state: "error", error: String(err), log_tail: [] });
+        }
+      });
+
+      void pollBootState();
+      setInterval(() => {
+        void pollBootState();
+      }, 250);
+    </script>
+  </body>
+</html>

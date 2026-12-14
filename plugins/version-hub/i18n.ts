@@ -12,9 +12,8 @@ export const VERSION_HUB_ZH_CN: LocaleFragment = {
     "Note History": "历史笔记",
     "Browse and recover archived or deleted notes in Version History":
       "在版本历史中查看并找回已归档或已删除的笔记",
-    "Save Checkpoint": "保存检查点",
-    "Save the current compiled manuscript state as a checkpoint":
-      "将当前已编译通过的稿件状态保存为检查点",
+    "Create & tag version snapshots": "创建与标记版本快照",
+    "Restore or prune version history": "恢复或清理版本历史",
     "Manuscript Files": "论文正文与插图",
     "LaTeX sources, BibTeX references, style files, and figures/":
       "LaTeX 源码、BibTeX 参考文献、样式文件与 figures/ 插图",

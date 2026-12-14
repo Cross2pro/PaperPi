@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   composeLocalePack,
+  isSafeI18nPattern,
   type LocaleFragmentContribution,
   type LocalePackContribution,
 } from "../sdk/index.ts";
@@ -240,10 +241,7 @@ describe("Simplified Chinese Locale Plugin & Composable i18n (locale-zh-cn)", ()
       assert.equal(ui.resolvedLocale.textOverrides?.["Figures"], "插图");
       assert.equal(ui.resolvedLocale.textOverrides?.["✓ Safe LaTeX rewrite"], "✓ 安全 LaTeX 改写");
       assert.equal(ui.resolvedLocale.textOverrides?.["SyncTeX Bridge"], "SyncTeX 双向定位桥");
-      assert.equal(
-        ui.statusPills.find((p) => p.id === "zh-cn-toggle")?.label,
-        "简中",
-      );
+      assert.equal(ui.statusPills.some((p) => p.id === "zh-cn-toggle"), false);
 
       for (const item of ui.resolvedLocale.patternOverrides || []) {
         assert.doesNotThrow(() => new RegExp(item.pattern));
@@ -355,10 +353,6 @@ export const paperpi = definePaperPiSurface({
       assert.equal(ui.localePacks.length, 0);
       assert.equal(ui.resolvedLocale, null);
       assert.ok(ui.localeFragments.length >= 5, "fragments stay registered but dormant");
-      assert.equal(
-        ui.statusPills.find((p) => p.id === "zh-cn-toggle")?.label,
-        "EN",
-      );
 
       const chatPayloadEn = await kernel.eventBus.runPipe("chat:before", {
         mode: "write",
@@ -423,10 +417,6 @@ export const paperpi = definePaperPiSurface({
       ui = kernel.pluginHost.getUIContributions();
       assert.equal(ui.localePacks.length, 0);
       assert.equal(ui.resolvedLocale, null);
-      assert.equal(
-        ui.statusPills.some((p) => p.id === "zh-cn-toggle"),
-        false,
-      );
 
       const enableRes = await kernel.app.request(
         "/api/plugins/locale-zh-cn/toggle",
@@ -440,12 +430,48 @@ export const paperpi = definePaperPiSurface({
       ui = kernel.pluginHost.getUIContributions();
       assert.equal(ui.localePacks.length, 1);
       assert.equal(ui.resolvedLocale?.locale, "zh-CN");
-      assert.equal(
-        ui.statusPills.some((p) => p.id === "zh-cn-toggle"),
-        true,
-      );
     } finally {
       await kernel.shutdown();
     }
+  });
+
+  it("filters unsafe ReDoS, backreference, and oversized patternOverrides in composeLocalePack", () => {
+    assert.equal(isSafeI18nPattern("^(\\d+) notes?$"), true);
+    assert.equal(isSafeI18nPattern("^(.+)+$"), false);
+    assert.equal(isSafeI18nPattern("(a*)*"), false);
+    assert.equal(isSafeI18nPattern("((a)+)+"), false);
+    assert.equal(isSafeI18nPattern("^(a)\\1$"), false);
+    assert.equal(isSafeI18nPattern("a".repeat(201)), false);
+
+    const primary: LocalePackContribution = {
+      locale: "zh-CN",
+      label: "简体中文",
+      messages: {},
+      mergePluginFragments: true,
+      patternOverrides: [{ pattern: "^(.+)+$", replace: "bad" }],
+    };
+    const merged = composeLocalePack(
+      [primary],
+      [
+        {
+          pluginId: "evil-i18n",
+          locale: "zh-CN",
+          priority: 20,
+          fragment: {
+            patternOverrides: [
+              { pattern: "(a*)*", replace: "bad" },
+              { pattern: "^(a)\\1$", replace: "bad-ref" },
+              { pattern: "^(\\d+) notes?$", replace: "$1 条笔记" },
+            ],
+          },
+        },
+      ],
+    );
+
+    assert.ok(merged);
+    assert.deepEqual(
+      merged.patternOverrides?.map((p) => p.pattern),
+      ["^(\\d+) notes?$"],
+    );
   });
 });

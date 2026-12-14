@@ -166,7 +166,7 @@ function joinParagraphLines(lines: Array<{ text: string }>): string {
   return acc.trim();
 }
 
-interface LineFragment {
+export interface LineFragment {
   x: number;
   y: number;
   right: number;
@@ -222,11 +222,30 @@ function detectTwoColumnGutter(
   return sum / bestCandidates.length;
 }
 
+const LIST_MARKER_RE = /^(?:[•●▪◦\-*]|\(\d+\)|\[\d+\]|\d+\.)\s+\S/;
+
 const HEADING_OR_LIST_RE =
   /^(?:(?:\d+(?:\.\d+)*|[IVX]+)\.?\s+[A-Z\u4e00-\u9fa5]|(?:Abstract|Introduction|Related Work|Background|Method|Methodology|Approach|Experiments?|Evaluation|Results?|Discussion|Conclusion|Conclusions|References|Appendix|Acknowledgments?|摘要|引言|相关工作|方法|实验|结果|讨论|结论|参考文献)\b|(?:[•●▪◦\-*]|\(\d+\)|\[\d+\]|\d+\.)\s+)/i;
 
-const EXPLICIT_HEADING_RE =
-  /^(?:(?:\d+(?:\.\d+)*|[IVX]+)\.?\s+\S|(?:Abstract|Introduction|Related Work|Background|Method|Methodology|Approach|Experiments?|Evaluation|Results?|Discussion|Conclusion|Conclusions|References|Appendix|Acknowledgments?|摘要|引言|相关工作|方法|实验|结果|讨论|结论|参考文献)(?:\b|\s|$))/i;
+const NAMED_SECTION_RE =
+  /^(?:Abstract|Introduction|Related\s+Work|Background|Method(?:ology)?|Approach|Experiments?|Evaluation|Results?|Discussion|Conclusion(?:s)?|References|Appendix|Acknowledgments?|摘要|引言|相关工作|方法|实验|结果|讨论|结论|参考文献|附录)(?:\s*[:.])?$/i;
+
+const NUMBERED_SECTION_RE =
+  /^(?:\d{1,2}(?:\.\d{1,2})*\.?\s+(?!(?:MiB|GiB|GB|MB|KB|TB|ms|fps|Hz|px|pt|mm|cm|em|rem|Q|V|s)\b)|[IVXLCM]+\.\s+)[A-Z\u4e00-\u9fa5][^\n]{0,78}$/;
+
+export function isExplicitHeadingText(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.length > 85) return false;
+  if (NAMED_SECTION_RE.test(trimmed)) return true;
+  if (!NUMBERED_SECTION_RE.test(trimmed)) return false;
+  if (trimmed.length > 36 && trimmed.endsWith(".")) return false;
+  const withoutLeadNum = trimmed.replace(
+    /^(?:\d{1,2}(?:\.\d{1,2})*\.?|[IVXLCM]+\.)\s+/,
+    "",
+  );
+  if (/\.\s+\S/.test(withoutLeadNum)) return false;
+  return true;
+}
 
 function segmentStreamIntoParagraphs(
   lines: LineFragment[],
@@ -285,17 +304,43 @@ function segmentStreamIntoParagraphs(
     const prevEndedShort =
       prev.right < colRight - colWidth * 0.2 &&
       /[.!?。！？:)]$/.test(prev.text.trim());
-    const explicitPrefix = HEADING_OR_LIST_RE.test(curr.text.trim());
+    const currTrim = curr.text.trim();
+    const explicitPrefix =
+      LIST_MARKER_RE.test(currTrim) ||
+      (currTrim.length <= 85 && isExplicitHeadingText(currTrim));
     const noHorizOverlap = curr.right <= prev.x || curr.x >= prev.right;
 
+    const groupLines = groups[groups.length - 1];
+    const prevTrim = prev.text.trim();
+    // Hanging-indent list item: "1. Title." / "• Lead." followed by indented continuation lines
+    const hangingContinuation =
+      groupLines.length === 1 &&
+      LIST_MARKER_RE.test(prevTrim) &&
+      !LIST_MARKER_RE.test(curr.text.trim()) &&
+      curr.x > prev.x + 2 &&
+      curr.x - prev.x < colWidth * 0.2;
+    // Wrapped heading tail: "2.2 Visual Token Pruning, Merging, and KV" + "Compression"
+    const wrappedHeadingTail =
+      groupLines.length === 1 &&
+      prevTrim.length <= 85 &&
+      isExplicitHeadingText(prevTrim) &&
+      curr.text.trim().length <= 36 &&
+      !LIST_MARKER_RE.test(curr.text.trim()) &&
+      !isExplicitHeadingText(curr.text.trim()) &&
+      gapY <= 3;
+    const keepTogether = hangingContinuation || wrappedHeadingTail;
+
     if (
-      largeGap ||
-      fontChanged ||
-      firstLineIndent ||
-      prevEndedShort ||
-      explicitPrefix ||
-      noHorizOverlap
+      !keepTogether &&
+      (largeGap ||
+        fontChanged ||
+        firstLineIndent ||
+        prevEndedShort ||
+        explicitPrefix ||
+        noHorizOverlap)
     ) {
+      groups.push([curr]);
+    } else if (keepTogether && (largeGap || noHorizOverlap)) {
       groups.push([curr]);
     } else {
       groups[groups.length - 1].push(curr);
@@ -314,20 +359,40 @@ function segmentStreamIntoParagraphs(
     }));
     const bbox = unionPtRects(lineRects);
 
+    const avgFontSize =
+      grp.reduce((sum, l) => sum + l.fontSize, 0) / grp.length;
+
     // Filter tiny lone running page numbers near top or bottom margin
     if (
       text.length <= 3 &&
       /^\d+$/.test(text) &&
-      (bbox.y < 42 || bbox.y + bbox.height > pageHeightPt - 42)
+      (bbox.y < 48 || bbox.y + bbox.height > pageHeightPt - 76)
     ) {
       continue;
     }
 
-    const avgFontSize =
-      grp.reduce((sum, l) => sum + l.fontSize, 0) / grp.length;
+    // Filter top running conference review / submission banners
+    if (
+      bbox.y < 52 &&
+      avgFontSize <= 8.8 &&
+      /(?:submission\s*#|confidential\s+review|do\s+not\s+distribute|under\s+review)/i.test(
+        text,
+      )
+    ) {
+      continue;
+    }
+
     const isHeading =
-      avgFontSize > medianBodyFontSize * 1.12 ||
-      (grp.length <= 2 && EXPLICIT_HEADING_RE.test(text));
+      !/^\d+$/.test(text) &&
+      ((grp.length <= 2 &&
+        avgFontSize > medianBodyFontSize * 1.14 &&
+        text.length <= 120) ||
+        (grp.length <= 3 &&
+          avgFontSize > medianBodyFontSize * 1.32 &&
+          text.length <= 160) ||
+        (grp.length <= 2 &&
+          text.length <= 85 &&
+          isExplicitHeadingText(text)));
 
     out.push({
       page,
@@ -341,13 +406,19 @@ function segmentStreamIntoParagraphs(
   return out;
 }
 
-export function extractPageTextLayout(
+interface PageLineBuild {
+  runs: NormalizedTextRun[];
+  gutterX: number | null;
+  lineFragments: LineFragment[];
+}
+
+function buildPageLines(
   items: ReadonlyArray<RawPdfTextItem>,
   pageNumber: number,
   pageWidthPt: number,
   pageHeightPt: number,
   viewportTransform?: ReadonlyArray<number>,
-): PageTextLayout {
+): PageLineBuild {
   const vp =
     viewportTransform && viewportTransform.length >= 6
       ? viewportTransform
@@ -382,6 +453,15 @@ export function extractPageTextLayout(
 
     if (widthPt < 0.5 || heightPt < 1) continue;
 
+    // Filter conference review margin line numbers (e.g., 000..107 in ICCV/CVPR/NeurIPS drafts)
+    if (
+      /^\d{1,4}$/.test(str.trim()) &&
+      fontSize <= 8.8 &&
+      (xPt + widthPt < pageWidthPt * 0.085 || xPt > pageWidthPt * 0.915)
+    ) {
+      continue;
+    }
+
     runs.push({
       str,
       xPt,
@@ -395,14 +475,7 @@ export function extractPageTextLayout(
   }
 
   if (runs.length === 0) {
-    return {
-      page: pageNumber,
-      widthPt: pageWidthPt,
-      heightPt: pageHeightPt,
-      gutterX: null,
-      runs: [],
-      paragraphs: [],
-    };
+    return { runs: [], gutterX: null, lineFragments: [] };
   }
 
   const gutterX = detectTwoColumnGutter(runs, pageWidthPt, pageHeightPt);
@@ -497,8 +570,84 @@ export function extractPageTextLayout(
     }
   }
 
+  return { runs, gutterX, lineFragments };
+}
+
+/**
+ * Line fragments of one page in reading order: full-width lines above the first
+ * two-column line, left column, right column, then full-width lines below.
+ * Within each zone fragments run top to bottom, then left to right.
+ */
+export function extractPageReadingLines(
+  items: ReadonlyArray<RawPdfTextItem>,
+  pageNumber: number,
+  pageWidthPt: number,
+  pageHeightPt: number,
+  viewportTransform?: ReadonlyArray<number>,
+): { gutterX: number | null; lines: LineFragment[] } {
+  const { gutterX, lineFragments } = buildPageLines(
+    items,
+    pageNumber,
+    pageWidthPt,
+    pageHeightPt,
+    viewportTransform,
+  );
+  const byReading = (a: LineFragment, b: LineFragment) =>
+    a.baselineY - b.baselineY || a.x - b.x;
+  if (gutterX === null) {
+    return { gutterX, lines: [...lineFragments].sort(byReading) };
+  }
+  const col1 = lineFragments.filter((l) => l.column === 1);
+  const col2 = lineFragments.filter((l) => l.column === 2);
+  const full = lineFragments.filter((l) => l.column === 0);
+  const twoCol = [...col1, ...col2];
+  const minTwoColY =
+    twoCol.length > 0 ? Math.min(...twoCol.map((l) => l.y)) : pageHeightPt;
+  const topFull = full.filter((l) => l.y <= minTwoColY + 2);
+  const bottomFull = full.filter((l) => l.y > minTwoColY + 2);
+  return {
+    gutterX,
+    lines: [
+      ...topFull.sort(byReading),
+      ...col1.sort(byReading),
+      ...col2.sort(byReading),
+      ...bottomFull.sort(byReading),
+    ],
+  };
+}
+
+export function extractPageTextLayout(
+  items: ReadonlyArray<RawPdfTextItem>,
+  pageNumber: number,
+  pageWidthPt: number,
+  pageHeightPt: number,
+  viewportTransform?: ReadonlyArray<number>,
+): PageTextLayout {
+  const { runs, gutterX, lineFragments } = buildPageLines(
+    items,
+    pageNumber,
+    pageWidthPt,
+    pageHeightPt,
+    viewportTransform,
+  );
+  if (runs.length === 0) {
+    return {
+      page: pageNumber,
+      widthPt: pageWidthPt,
+      heightPt: pageHeightPt,
+      gutterX: null,
+      runs: [],
+      paragraphs: [],
+    };
+  }
+
+  const longFragments = lineFragments.filter(
+    (l) => l.text.trim().length >= 12,
+  );
   const medianBodyFontSize = median(
-    lineFragments.map((l) => l.fontSize),
+    (longFragments.length >= 4 ? longFragments : lineFragments).map(
+      (l) => l.fontSize,
+    ),
     10,
   );
 

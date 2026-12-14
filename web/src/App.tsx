@@ -7,6 +7,7 @@ import {
   FolderSearch,
   History,
   Home,
+  Languages,
   Palette,
   PanelLeft,
   PanelRight,
@@ -19,6 +20,8 @@ import {
 } from "lucide-react";
 import { relocateSemanticRange } from "../../sdk/latex-semantics";
 import { api } from "./api/client";
+import { NetworkStatusTag } from "./components/NetworkStatusTag";
+import { useNetwork } from "./network/NetworkContext";
 import type {
   BlockHandoffPayload,
   CompileResult,
@@ -49,6 +52,7 @@ import { ThemeQuickPicker } from "./components/ThemeQuickPicker";
 import { I18nContext, createI18n } from "./i18n/I18nContext";
 import { LayoutProvider, useLayout } from "./layout/LayoutContext";
 import { ThemeProvider } from "./theme/ThemeContext";
+import { ZoomProvider } from "./zoom/ZoomContext";
 import { WriteStudio } from "./views/WriteStudio";
 import { ReadStudio } from "./views/ReadStudio";
 import { ExtensionsHub, type HubSection } from "./views/ExtensionsHub";
@@ -82,6 +86,7 @@ function BlockIcon({ icon }: { icon?: string }) {
   if (icon === "pen-tool") return <PenTool className="w-3.5 h-3.5" />;
   if (icon === "palette") return <Palette className="w-3.5 h-3.5" />;
   if (icon === "sticky-note") return <StickyNote className="w-3.5 h-3.5" />;
+  if (icon === "languages") return <Languages className="w-3.5 h-3.5" />;
   if (icon === "history") return <History className="w-3.5 h-3.5" />;
   return <Blocks className="w-3.5 h-3.5" />;
 }
@@ -161,6 +166,7 @@ export function App() {
   const [showLeftRail, setShowLeftRail] = useState(true);
   const [showPdfPane, setShowPdfPane] = useState(true);
   const [showPiDrawer, setShowPiDrawer] = useState(false);
+  const [writeRightTab, setWriteRightTab] = useState<string>("pi");
   const [requestedWriteFile, setRequestedWriteFile] = useState<{
     path: string;
     nonce: number;
@@ -340,58 +346,71 @@ export function App() {
     return () => document.removeEventListener("mousedown", onDocClick);
   }, [showProjectMenu]);
 
-  // Subscribe to kernel SSE live updates
+  const { subscribeSse } = useNetwork();
+  const treeRefreshTimerRef = useRef<number | null>(null);
+  const scheduleTreeAndOutlineRefresh = useCallback(() => {
+    if (treeRefreshTimerRef.current !== null) {
+      window.clearTimeout(treeRefreshTimerRef.current);
+    }
+    treeRefreshTimerRef.current = window.setTimeout(() => {
+      treeRefreshTimerRef.current = null;
+      void refreshTreeAndOutline();
+    }, 200);
+  }, [refreshTreeAndOutline]);
+
   useEffect(() => {
-    const es = new EventSource("/api/events");
-    es.onmessage = (ev) => {
-      try {
-        const msg = JSON.parse(ev.data) as { type: string; payload: unknown };
-        if (msg.type === "file:changed" || msg.type === "file:saved") {
-          void refreshTreeAndOutline();
-        } else if (msg.type === "workspace:switched") {
-          void refreshAll();
-          setPdfReloadToken((n) => n + 1);
-        } else if (msg.type === "workspace:closed") {
-          setMode("welcome");
-          void refreshAll();
-        } else if (msg.type === "compile:done") {
-          const res = msg.payload as CompileResult;
-          setLastCompile(res);
-          if (res.ok && res.pdfPath) {
-            setPdfReady(true);
-            setPdfReloadToken((n) => n + 1);
-          }
-        } else if (msg.type === "pi:auth-updated") {
-          void api.getPiStatus().then(setPiStatus).catch(() => {});
-        } else if (msg.type === "plugins:updated") {
-          const data = msg.payload as {
-            plugins?: PluginInfoSnapshot[];
-            ui?: UIContributions;
-          };
-          if (data.plugins) setPlugins(data.plugins);
-          if (data.ui) setUi(data.ui);
-          void api.getConfig().then(setConfig).catch(() => {});
-          void api.getPiStatus().then(setPiStatus).catch(() => {});
-        } else if (msg.type === "ui:pill") {
-          const data = msg.payload as {
-            pluginId: string;
-            pill: StatusPillContribution;
-          };
-          setUi((prev) => ({
-            ...prev,
-            statusPills: prev.statusPills.map((p) =>
-              p.pluginId === data.pluginId && p.id === data.pill.id
-                ? { ...data.pill, pluginId: data.pluginId }
-                : p,
-            ),
-          }));
-        }
-      } catch {
-        // ignore parse errors
+    return () => {
+      if (treeRefreshTimerRef.current !== null) {
+        window.clearTimeout(treeRefreshTimerRef.current);
       }
     };
-    return () => es.close();
-  }, [refreshTreeAndOutline, refreshAll]);
+  }, []);
+
+  // Subscribe to kernel SSE live updates (shared single EventSource)
+  useEffect(() => {
+    return subscribeSse((msg) => {
+      if (msg.type === "file:changed" || msg.type === "file:saved") {
+        scheduleTreeAndOutlineRefresh();
+      } else if (msg.type === "workspace:switched") {
+        void refreshAll();
+        setPdfReloadToken((n) => n + 1);
+      } else if (msg.type === "workspace:closed") {
+        setMode("welcome");
+        void refreshAll();
+      } else if (msg.type === "compile:done") {
+        const res = msg.payload as CompileResult;
+        setLastCompile(res);
+        if (res.ok && res.pdfPath) {
+          setPdfReady(true);
+          setPdfReloadToken((n) => n + 1);
+        }
+      } else if (msg.type === "pi:auth-updated") {
+        void api.getPiStatus().then(setPiStatus).catch(() => {});
+      } else if (msg.type === "plugins:updated") {
+        const data = msg.payload as {
+          plugins?: PluginInfoSnapshot[];
+          ui?: UIContributions;
+        };
+        if (data.plugins) setPlugins(data.plugins);
+        if (data.ui) setUi(data.ui);
+        void api.getConfig().then(setConfig).catch(() => {});
+        void api.getPiStatus().then(setPiStatus).catch(() => {});
+      } else if (msg.type === "ui:pill") {
+        const data = msg.payload as {
+          pluginId: string;
+          pill: StatusPillContribution;
+        };
+        setUi((prev) => ({
+          ...prev,
+          statusPills: prev.statusPills.map((p) =>
+            p.pluginId === data.pluginId && p.id === data.pill.id
+              ? { ...data.pill, pluginId: data.pluginId }
+              : p,
+          ),
+        }));
+      }
+    });
+  }, [subscribeSse, scheduleTreeAndOutlineRefresh, refreshAll]);
 
   const handleOpenWorkspace = async (absPath: string) => {
     await api.switchWorkspace(absPath);
@@ -496,6 +515,15 @@ export function App() {
     [ui.slots],
   );
 
+  const writeSidePanels = useMemo(
+    () =>
+      (ui.slots?.["write.side-panels"] || []).map((c) => ({
+        ...(c.data as unknown as ReaderSidePanelContribution),
+        pluginId: c.pluginId,
+      })),
+    [ui.slots],
+  );
+
   const previewElementActions = useMemo<PreviewElementActionContribution[]>(() => {
     if (!synctexEnabled) return [];
     return (ui.slots?.["preview.element-actions"] || []).map((c) => {
@@ -520,8 +548,30 @@ export function App() {
     [ui.workspaceBlocks],
   );
 
+  const isPermittedSurfaceWriteTarget = useCallback((file: string): boolean => {
+    if (!file || typeof file !== "string") return false;
+    const trimmed = file.trim();
+    if (!trimmed || trimmed.startsWith("/") || trimmed.includes("\\")) return false;
+    const parts = trimmed.split("/").filter(Boolean);
+    if (parts.length === 0) return false;
+    if (parts.some((seg) => seg === "." || seg === "..")) return false;
+    if (
+      parts[0] === ".paperpi" ||
+      parts[0] === ".pi" ||
+      parts[0] === ".git" ||
+      parts[0] === ".gemini-task"
+    ) {
+      return false;
+    }
+    return /\.(?:tex|ltx|bib|sty|cls|md|txt|bbl|tikz|csv|tsv)$/i.test(trimmed);
+  }, []);
+
   const handleReplaceTexFromSurface = useCallback(
     async (req: ReplaceTexRequest) => {
+      if (!isPermittedSurfaceWriteTarget(req.file)) {
+        console.warn("[paperpi] Rejected surface replace-tex target:", req.file);
+        return;
+      }
       const existing = await api.getFile(req.file);
       const relocated = relocateSemanticRange(existing.content, {
         file: req.file,
@@ -554,7 +604,7 @@ export function App() {
         setMode("write");
       }
     },
-    [refreshTreeAndOutline],
+    [isPermittedSurfaceWriteTarget, refreshTreeAndOutline],
   );
 
   const handleNavigateFromSurface = useCallback(
@@ -580,6 +630,10 @@ export function App() {
       snippet: string;
       navigateToWrite?: boolean;
     }) => {
+      if (!isPermittedSurfaceWriteTarget(file)) {
+        console.warn("[paperpi] Rejected surface insert-tex target:", file);
+        return;
+      }
       const existing = await api.getFile(file).catch(() => ({ content: "" }));
       const next = existing.content.trimEnd()
         ? `${existing.content.trimEnd()}\n\n${snippet}\n`
@@ -591,7 +645,7 @@ export function App() {
         setMode("write");
       }
     },
-    [refreshTreeAndOutline],
+    [isPermittedSurfaceWriteTarget, refreshTreeAndOutline],
   );
 
   const primaryActionPill = useMemo(
@@ -887,7 +941,7 @@ export function App() {
           )}
         </nav>
 
-        {/* Right: Dynamic Plugin Status Pills + Pane Toggles + Pi */}
+        {/* Right: Dynamic Plugin Status Pills + Network Status + Pane Toggles + Pi */}
         <div className="flex items-center gap-2 shrink-0">
           {ui.statusPills.map((pill) => {
             if (!hasWs && pill.requiresWorkspace) return null;
@@ -906,7 +960,7 @@ export function App() {
                 type="button"
                 onClick={() => void handlePillClick(pill)}
                 title={i18n.tx(pill.tooltip || pill.label)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#F3F1EC] hover:bg-[#EAE7E0] border border-[#E7E5E0] text-[11px] font-medium text-[#6B6862] hover:text-[#1A1A1A] transition-colors cursor-pointer"
+                className="paperpi-topbar-pill"
               >
                 <span className={`w-1.5 h-1.5 rounded-full ${dotClass}`} />
                 <span>{i18n.tx(pill.label)}</span>
@@ -918,6 +972,8 @@ export function App() {
               </button>
             );
           })}
+
+          <NetworkStatusTag />
 
           {hasWs && mode === "write" && (
             <>
@@ -948,11 +1004,45 @@ export function App() {
                 </button>
               </div>
 
+              {writeSidePanels.map((panel) => {
+                const isActive = showPiDrawer && writeRightTab === panel.id;
+                return (
+                  <button
+                    key={`${panel.pluginId}:${panel.id}`}
+                    type="button"
+                    onClick={() => {
+                      if (isActive) {
+                        setShowPiDrawer(false);
+                      } else {
+                        setWriteRightTab(panel.id);
+                        setShowPiDrawer(true);
+                      }
+                    }}
+                    title={i18n.tx(panel.description || panel.label)}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[12px] font-medium transition-colors cursor-pointer ${
+                      isActive
+                        ? "bg-[#2B4C7E] text-white"
+                        : "bg-[#F3F1EC] hover:bg-[#EAE7E0] text-[#1A1A1A] border border-[#E7E5E0]"
+                    }`}
+                  >
+                    <BlockIcon icon={panel.icon} />
+                    <span>{i18n.tx(panel.label)}</span>
+                  </button>
+                );
+              })}
+
               <button
                 type="button"
-                onClick={() => setShowPiDrawer((v) => !v)}
+                onClick={() => {
+                  if (showPiDrawer && writeRightTab === "pi") {
+                    setShowPiDrawer(false);
+                  } else {
+                    setWriteRightTab("pi");
+                    setShowPiDrawer(true);
+                  }
+                }}
                 className={`px-2.5 py-1 rounded text-[12px] font-medium transition-colors cursor-pointer ${
-                  showPiDrawer
+                  showPiDrawer && writeRightTab === "pi"
                     ? "bg-[#2B4C7E] text-white"
                     : "bg-[#2B4C7E]/90 text-white hover:bg-[#2B4C7E]"
                 }`}
@@ -1010,7 +1100,10 @@ export function App() {
       onBackToWorkspace={() => setMode(hasWs ? "write" : "welcome")}
       onOpenProjectModal={() => setOpenProjectModal(true)}
       onToggleLibraryDrawer={() => setMobileLibraryTrigger((n) => n + 1)}
-      onTogglePiDrawer={() => setShowPiDrawer((v) => !v)}
+      onTogglePiDrawer={() => {
+        setWriteRightTab("pi");
+        setShowPiDrawer((v) => !v);
+      }}
       onOpenModels={openModelsSettings}
       onPillClick={(pill) => void handlePillClick(pill)}
       onToggleMoreMenu={() => setMobileMoreOpen((v) => !v)}
@@ -1034,6 +1127,7 @@ export function App() {
         if (action === "open-library") {
           setMobileLibraryTrigger((n) => n + 1);
         } else if (action === "open-pi") {
+          setWriteRightTab("pi");
           setShowPiDrawer(true);
         }
       }}
@@ -1046,6 +1140,10 @@ export function App() {
     <I18nContext.Provider value={i18n}>
     <ThemeProvider resolvedThemeState={ui.resolvedTheme ?? null}>
     <LayoutProvider mobileNavSlots={ui.slots?.["mobile.nav"]}>
+    <ZoomProvider
+      activeMode={mode}
+      zoomSlotContributions={ui.slots?.["ui.zoom-takeovers"]}
+    >
     <AdaptiveShell
       desktopHeader={desktopHeader}
       mobileTopBar={mobileTopBar}
@@ -1095,9 +1193,18 @@ export function App() {
           synctexEnabled={synctexEnabled}
           requestedFile={requestedWriteFile}
           previewElementActions={previewElementActions}
-          onOpenPiDrawer={() => setShowPiDrawer(true)}
+          sidePanels={writeSidePanels}
+          activeRightTab={writeRightTab}
+          onActiveRightTabChange={setWriteRightTab}
+          onOpenRightDrawer={() => setShowPiDrawer(true)}
+          onOpenPiDrawer={() => {
+            setWriteRightTab("pi");
+            setShowPiDrawer(true);
+          }}
           onClosePiDrawer={() => setShowPiDrawer(false)}
           onOpenBlockHandoff={handleOpenBlockHandoff}
+          onInsertTex={handleInsertTexFromSurface}
+          onReplaceTex={handleReplaceTexFromSurface}
           onSelectMainFile={async (nextMain) => {
             await api.updatePluginSettings("tectonic-compiler", { mainFile: nextMain });
             setWorkspaceInfo((prev) => ({ ...prev, activeMainFile: nextMain }));
@@ -1209,6 +1316,7 @@ export function App() {
         />
       )}
     </AdaptiveShell>
+    </ZoomProvider>
     </LayoutProvider>
     </ThemeProvider>
     </I18nContext.Provider>

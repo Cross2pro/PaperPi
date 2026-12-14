@@ -235,10 +235,7 @@ describe("Theme Studio Plugin & VS Code Color Mapping (theme-studio)", () => {
       assert.ok(ui.resolvedTheme, "resolvedTheme should be populated when theme-studio is enabled");
       assert.equal(ui.resolvedTheme.activeTheme?.id, "paperpi-warm");
       assert.equal(ui.resolvedTheme.catalog.length, 15);
-      assert.equal(
-        ui.statusPills.find((p) => p.id === "theme-switcher")?.clientAction,
-        "open-theme-picker",
-      );
+      assert.equal(ui.statusPills.some((p) => p.id === "theme-switcher"), false);
       assert.ok(ui.workspaceBlocks.some((b) => b.id === "theme-studio"));
       assert.equal(
         ui.resolvedLocale?.textOverrides?.["Color Themes"],

@@ -33,7 +33,7 @@ export function renderAuthGateHtml(opts: {
 <html lang="${initialLang === "zh" ? "zh-CN" : "en"}">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no" />
   <meta name="robots" content="noindex, nofollow" />
   <meta name="referrer" content="no-referrer" />
   <title>PaperPi · Remote Authorization</title>
@@ -430,7 +430,7 @@ export function renderRemoteBlockedHtml(lang: "zh" | "en" = "zh"): string {
 <html lang="${isZh ? "zh-CN" : "en"}">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no" />
   <meta name="robots" content="noindex, nofollow" />
   <title>PaperPi · ${escapeHtml(title)}</title>
   <style>

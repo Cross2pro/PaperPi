@@ -140,6 +140,7 @@ export const paperpi = definePaperPiSurface({
               "在行内改写过程中保护 \\cite、\\ref、\\label 与数学公式，并校验 BibTeX 引用键。",
             "Verify all \\cite{} keys in .tex files exist in .bib files":
               "核查 .tex 中的所有 \\cite{} 引用键是否均存在于 .bib 文件中",
+            "Run citation & manuscript audits": "运行引用与稿件规范体检",
             "✓ Safe LaTeX rewrite": "✓ 安全 LaTeX 改写",
           },
           patternOverrides: [
@@ -266,6 +267,18 @@ export const paperpi = definePaperPiSurface({
       description: "Verify all \\cite{} keys in .tex files exist in .bib files",
       async run() {
         return runUnifiedAudit(ctx.workspaceRoot);
+      },
+    });
+
+    api.contribute("team.permissions", {
+      id: "citation-audit",
+      priority: 50,
+      data: {
+        id: "citation.audit",
+        label: "Run citation & manuscript audits",
+        group: "Read",
+        defaultRoles: ["owner", "editor", "reviewer"],
+        routes: [{ method: "POST", pattern: "/api/p/citation-guard/verify" }],
       },
     });
 

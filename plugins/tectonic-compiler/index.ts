@@ -6,6 +6,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import {
   definePaperPiSurface,
+  serveFileResponse,
   type DiagnosticItem,
 } from "../../sdk/index.ts";
 import { parseLatexLog } from "./log-parser.ts";
@@ -668,13 +669,10 @@ export const paperpi = definePaperPiSurface({
         );
       }
       const pdfAbs = ctx.resolveWorkspacePath(pdfInfo.relPath);
-      const bytes = await fsp.readFile(pdfAbs);
-      return new Response(bytes, {
-        status: 200,
-        headers: {
-          "Content-Type": "application/pdf",
-          "Cache-Control": "no-store",
-        },
+      return serveFileResponse(pdfAbs, {
+        request: req.rawRequest,
+        contentType: "application/pdf",
+        cacheControl: "private, no-cache",
       });
     });
   },

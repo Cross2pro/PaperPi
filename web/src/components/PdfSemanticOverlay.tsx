@@ -76,9 +76,11 @@ export function PdfSemanticOverlay({
     const st = KIND_STYLES[el.kind];
     const kindLabel = t(`pdf.elem.${el.kind}`);
     const lineLabel =
-      el.startLine === el.endLine
-        ? `L${el.startLine}`
-        : `L${el.startLine}–${el.endLine}`;
+      el.startLine > 0
+        ? el.startLine === el.endLine
+          ? `L${el.startLine}`
+          : `L${el.startLine}–${el.endLine}`
+        : "";
     const topPx = Math.max(2, anchorRect.yPt * zoom - 20);
     const leftPx = Math.min(
       Math.max(4, anchorRect.xPt * zoom - 3),
@@ -99,7 +101,7 @@ export function PdfSemanticOverlay({
       >
         <span>{st.glyph}</span>
         <span>{kindLabel}</span>
-        <span className="font-mono-code opacity-80">{lineLabel}</span>
+        {lineLabel && <span className="font-mono-code opacity-80">{lineLabel}</span>}
       </div>
     );
   };

@@ -30,6 +30,9 @@ export function createI18n(
 
   if (activePack?.patternOverrides) {
     for (const item of activePack.patternOverrides) {
+      if (!item?.pattern || typeof item.pattern !== "string" || item.pattern.length > 200) {
+        continue;
+      }
       try {
         compiledPatterns.push({
           re: new RegExp(item.pattern),

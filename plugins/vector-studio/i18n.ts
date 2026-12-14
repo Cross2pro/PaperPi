@@ -13,6 +13,7 @@ export const VECTOR_STUDIO_ZH_CN: LocaleFragment = {
     "No linked SVG found for this figure — reference snapshot loaded":
       "未找到对应 SVG 源文件，已加载论文参考快照",
     "Vector Figure Studio": "矢量插图工坊",
+    "Edit & export vector figures": "编辑与导出矢量插图",
     "Interactive pure-vector SVG academic figure canvas with element-level AI editing and lossless PDF export for LaTeX.":
       "支持元素级 AI 编辑与无损矢量 PDF 导出的学术 SVG 插图画布。",
     "List workspace vector SVG figures": "列出当前工作区的矢量 SVG 插图",

@@ -1,0 +1,1426 @@
+<!doctype html>
+<html lang="en" data-i18n-title="PaperPi · Academic Translator">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no" />
+<title>PaperPi · Academic Translator</title>
+<script src="/api/surface-i18n.js"></script>
+<script src="/api/surface-theme.js"></script>
+<script src="/api/surface-zoom.js"></script>
+<script src="/api/surface-events.js"></script>
+<style>
+  :root {
+    --bg-chrome: #F9F8F6;
+    --bg-card: #FFFFFF;
+    --bg-rail: #F3F1EC;
+    --bg-subtle: #FAF9F7;
+    --bg-hover: #E8E5DE;
+    --bg-input: #FDFCFB;
+    --border: #E7E5E0;
+    --border-strong: #D6D3CC;
+    --ink: #1A1A1A;
+    --muted: #6B6862;
+    --accent: #2B4C7E;
+    --accent-hover: #223D66;
+    --accent-fg: #FFFFFF;
+    --accent-soft: #EEF3F9;
+    --accent-border: #D4DFEE;
+    --ok-bg: #ECFDF3;
+    --ok-ink: #166534;
+    --warn-bg: #FEF6E7;
+    --warn-ink: #9A5B13;
+    --status-error-bg: #FDECEC;
+    --status-error-fg: #B42318;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; width: 100%;
+    background: var(--bg-card);
+    color: var(--ink);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .shell { display: flex; flex-direction: column; height: 100%; width: 100%; overflow: hidden; background: var(--bg-card); }
+
+  /* Minimalist Single-Line Header */
+  .topbar {
+    height: 36px; padding: 0 10px; border-bottom: 1px solid var(--border);
+    background: var(--bg-card); display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    flex-shrink: 0;
+  }
+  .source-pill {
+    display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 195px;
+    padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 500;
+    background: var(--bg-subtle); color: var(--ink); border: 1px solid var(--border);
+    cursor: pointer; transition: border-color 120ms, background 120ms;
+  }
+  .source-pill:hover, .source-pill.open {
+    border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent);
+  }
+  .source-pill span.label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok-ink); flex-shrink: 0; }
+  .dot.warn { background: var(--warn-ink); }
+  .caret { font-size: 9px; color: var(--muted); flex-shrink: 0; }
+
+  .topbar-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+  .ghost-btn {
+    border: 1px solid transparent; background: transparent; color: var(--muted);
+    border-radius: 5px; padding: 3px 6px; font-size: 11px; font-weight: 500; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 3px; line-height: 1.2;
+  }
+  .ghost-btn:hover { background: var(--bg-rail); color: var(--ink); }
+  .ghost-btn.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+
+  /* Minimalist Language & Style Strip */
+  .lang-strip {
+    height: 34px; padding: 0 10px; border-bottom: 1px solid var(--border);
+    background: var(--bg-subtle); display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    flex-shrink: 0;
+  }
+  .lang-group { display: flex; align-items: center; gap: 3px; min-width: 0; flex: 1; }
+  .mini-select {
+    border: 1px solid transparent; background: transparent; color: var(--ink);
+    border-radius: 5px; padding: 3px 4px; font-size: 11.5px; font-weight: 500; outline: none; font-family: inherit;
+    max-width: 108px; cursor: pointer;
+  }
+  .mini-select:hover, .mini-select:focus { background: var(--bg-card); border-color: var(--border); }
+  .swap-btn {
+    border: 0; background: transparent; color: var(--muted); border-radius: 4px;
+    padding: 2px 4px; font-size: 12px; cursor: pointer; line-height: 1;
+  }
+  .swap-btn:hover { background: var(--bg-hover); color: var(--ink); }
+  .style-select { max-width: 78px; color: var(--muted); font-size: 11px; text-align: right; }
+
+  /* Collapsible Source & Harness Config Drawer */
+  .source-drawer {
+    border-bottom: 1px solid var(--border); background: var(--bg-subtle);
+    padding: 10px; overflow-y: auto; max-height: 62vh; flex-shrink: 0;
+  }
+  .drawer-inner { display: flex; flex-direction: column; gap: 8px; }
+  .drawer-prefs {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+    padding: 6px 8px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg-card);
+  }
+  .mode-grid { display: grid; grid-template-columns: 1fr; gap: 6px; }
+  .mode-card {
+    text-align: left; border: 1px solid var(--border); background: var(--bg-card);
+    border-radius: 7px; padding: 7px 9px; cursor: pointer; display: flex; flex-direction: column; gap: 2px;
+  }
+  .mode-card:hover { border-color: var(--accent); }
+  .mode-card.active { border-color: var(--accent); background: var(--accent-soft); }
+  .mode-card-title { font-size: 11.5px; font-weight: 600; color: var(--ink); }
+  .mode-card.active .mode-card-title { color: var(--accent); }
+  .mode-card-desc { font-size: 10.5px; color: var(--muted); line-height: 1.3; }
+
+  .panel-box {
+    background: var(--bg-card); border: 1px solid var(--border); border-radius: 7px;
+    padding: 8px 10px; display: flex; flex-direction: column; gap: 7px;
+  }
+  .form-row { display: grid; grid-template-columns: 1fr; gap: 7px; }
+  .field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .field label { font-size: 10.5px; font-weight: 500; color: var(--muted); }
+  .select, .input {
+    border: 1px solid var(--border-strong); background: var(--bg-input); color: var(--ink);
+    border-radius: 6px; padding: 4px 7px; font-size: 11.5px; outline: none; font-family: inherit;
+  }
+  .select:focus, .input:focus { border-color: var(--accent); }
+
+  .btn {
+    border: 1px solid var(--border-strong); background: var(--bg-card); color: var(--ink);
+    border-radius: 6px; padding: 4px 9px; font-size: 11.5px; font-weight: 500; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 4px;
+  }
+  .btn:hover:not(:disabled) { background: var(--bg-subtle); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary { border-color: var(--accent); background: var(--accent); color: var(--accent-fg); }
+  .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn-danger:hover:not(:disabled) { color: var(--status-error-fg); background: var(--status-error-bg); border-color: #F5C2C0; }
+  .btn-xs { padding: 2px 7px; font-size: 11px; }
+
+  .check-label { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--ink); cursor: pointer; }
+  .presets-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  .preset-chip {
+    border: 1px solid var(--border); background: var(--bg-subtle); color: var(--ink);
+    border-radius: 999px; padding: 2px 7px; font-size: 10px; cursor: pointer;
+  }
+  .preset-chip:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  .custom-list { display: flex; flex-direction: column; gap: 5px; }
+  .custom-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+    border: 1px solid var(--border); background: var(--bg-subtle); border-radius: 6px; padding: 6px 8px;
+  }
+  .custom-item.active { border-color: var(--accent); background: var(--accent-soft); }
+  .custom-item-main { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; cursor: pointer; }
+  .badge {
+    font-size: 10px; padding: 1px 5px; border-radius: 4px; font-weight: 500;
+    background: var(--bg-card); border: 1px solid var(--border); color: var(--muted);
+  }
+  .badge.ok { background: var(--ok-bg); color: var(--ok-ink); border-color: transparent; }
+
+  .banner {
+    font-size: 11px; padding: 6px 9px; border-radius: 6px; display: none;
+    border: 1px solid var(--accent-border); background: var(--accent-soft); color: var(--accent);
+  }
+  .banner.show { display: block; }
+  .banner.ok { background: var(--ok-bg); color: var(--ok-ink); border-color: #BBF7D0; }
+  .banner.err { background: var(--status-error-bg); color: var(--status-error-fg); border-color: #F5C2C0; }
+
+  /* Main Vertical Minimalist Content */
+  .content { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+
+  #view-workspace {
+    display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden;
+  }
+  .section-box {
+    display: flex; flex-direction: column; padding: 8px 10px; gap: 6px;
+  }
+  .source-section {
+    border-bottom: 1px solid var(--border); flex-shrink: 0; background: var(--bg-card);
+  }
+  .output-section {
+    flex: 1; min-height: 0; background: var(--bg-subtle);
+  }
+  .section-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    font-size: 11px; font-weight: 600; color: var(--muted);
+  }
+  .attach-box {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    border: 1px solid var(--accent-border); background: var(--accent-soft);
+    border-radius: 6px; padding: 4px 7px;
+  }
+  .attach-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .attach-thumb {
+    max-height: 40px; max-width: 72px; border-radius: 3px; border: 1px solid var(--border-strong); background: #fff;
+  }
+  .source-textarea {
+    width: 100%; min-height: 86px; max-height: 170px; resize: vertical;
+    border: 0; background: transparent; color: var(--ink);
+    padding: 0; font-size: 12.5px; line-height: 1.6; outline: none; font-family: inherit;
+  }
+  .source-textarea::placeholder { color: #9A968E; }
+  .source-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  }
+  .shortcut-hint { font-size: 10px; color: #9A968E; }
+  .output-box {
+    flex: 1; min-height: 0; overflow-y: auto;
+    color: var(--ink); font-size: 13px; line-height: 1.7;
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .output-empty { color: #9A968E; font-size: 12px; }
+  .tools-strip { display: flex; flex-wrap: wrap; gap: 4px; flex-shrink: 0; }
+  .tool-chip {
+    font-size: 10px; padding: 1px 6px; border-radius: 4px;
+    background: var(--bg-card); border: 1px solid var(--border); color: var(--muted);
+  }
+  .harness-meta {
+    font-size: 10px; color: var(--muted); padding-top: 4px; border-top: 1px solid var(--border);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0;
+  }
+
+  /* Glossary & History Subviews */
+  .subview {
+    flex: 1; min-height: 0; overflow-y: auto; padding: 10px;
+    display: none; flex-direction: column; gap: 8px; background: var(--bg-subtle);
+  }
+  .subview-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  }
+  .item-card {
+    background: var(--bg-card); border: 1px solid var(--border); border-radius: 7px;
+    padding: 8px 10px; display: flex; flex-direction: column; gap: 5px;
+  }
+  .empty {
+    text-align: center; padding: 22px 12px; color: var(--muted); font-size: 11.5px;
+    background: var(--bg-card); border: 1px dashed var(--border-strong); border-radius: 7px;
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <!-- Minimalist Row 1: Source selector + Subview toggles -->
+  <header class="topbar">
+    <button type="button" id="source-pill" class="source-pill" title="Configure Source">
+      <span id="source-dot" class="dot"></span>
+      <span id="source-pill-text" class="label">Loading…</span>
+      <span class="caret">▾</span>
+    </button>
+
+    <div class="topbar-actions">
+      <button type="button" class="ghost-btn" data-tab="glossary" data-i18n="Glossary">Glossary</button>
+      <button type="button" class="ghost-btn" data-tab="history" data-i18n="Translation History">History</button>
+      <button type="button" id="toggle-source-btn" class="ghost-btn" title="Configure Source" data-i18n="Configure Source">Configure Source</button>
+    </div>
+  </header>
+
+  <!-- Collapsible Source & Pi Harness Config Drawer (Hidden by default) -->
+  <section id="source-drawer" class="source-drawer" style="display:none;">
+    <div class="drawer-inner">
+      <div class="drawer-prefs">
+        <div style="display:flex;align-items:center;gap:6px;">
+          <span style="font-size:10.5px;color:var(--muted);" data-i18n="Pi Harness Mode">Pi Harness Mode</span>
+          <select id="harness-mode-select" class="select" aria-label="Pi Harness Mode">
+            <option value="fast" data-i18n="Fast">Fast</option>
+            <option value="agent" data-i18n="Agent">Agent</option>
+          </select>
+        </div>
+        <label class="check-label">
+          <input type="checkbox" id="preserve-latex-check" checked />
+          <span data-i18n="Preserve LaTeX">Preserve LaTeX</span>
+        </label>
+      </div>
+
+      <div class="mode-grid">
+        <button type="button" class="mode-card" data-smode="default">
+          <span class="mode-card-title" data-i18n="Follow PaperPi Default">Follow PaperPi Default</span>
+          <span class="mode-card-desc" data-i18n="Use PaperPi's active global provider and model">Use PaperPi's active global provider and model</span>
+        </button>
+        <button type="button" class="mode-card" data-smode="pi-provider">
+          <span class="mode-card-title" data-i18n="Pi Configured Provider">Pi Configured Provider</span>
+          <span class="mode-card-desc" data-i18n="Pick any provider & model discovered by Pi Harness">Pick any provider & model discovered by Pi Harness</span>
+        </button>
+        <button type="button" class="mode-card" data-smode="custom">
+          <span class="mode-card-title" data-i18n="Custom Endpoint / Source">Custom Endpoint / Source</span>
+          <span class="mode-card-desc" data-i18n="Configure OpenAI / DeepSeek / Anthropic / Gemini / Ollama / Proxy endpoints">Configure OpenAI / DeepSeek / Anthropic / Gemini / Ollama / Proxy endpoints</span>
+        </button>
+      </div>
+
+      <!-- Panel: Follow Default -->
+      <div id="mode-panel-default" class="panel-box" style="display:none;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+          <div style="font-size:11.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;">
+            <span class="badge" data-i18n="Default">Default</span>
+            <span id="default-target-label" class="mono" style="margin-left:5px;">—</span>
+          </div>
+          <button type="button" id="test-default-btn" class="btn btn-xs" data-i18n="Test Connection">Test Connection</button>
+        </div>
+      </div>
+
+      <!-- Panel: Pi Configured Provider -->
+      <div id="mode-panel-pi-provider" class="panel-box" style="display:none;">
+        <div class="form-row">
+          <div class="field">
+            <label data-i18n="Select Pi Provider">Select Pi Provider</label>
+            <select id="pi-provider-select" class="select"></select>
+          </div>
+          <div class="field">
+            <label data-i18n="Select Pi Model">Select Pi Model</label>
+            <select id="pi-model-select" class="select"></select>
+          </div>
+        </div>
+        <input id="pi-model-manual" class="input mono" data-i18n-placeholder="Manual Model ID override" placeholder="Manual Model ID override" />
+        <div style="display:flex;justify-content:flex-end;gap:6px;">
+          <button type="button" id="test-pi-provider-btn" class="btn btn-xs" data-i18n="Test Connection">Test Connection</button>
+          <button type="button" id="save-pi-provider-btn" class="btn btn-primary btn-xs" data-i18n="Apply Selection">Apply Selection</button>
+        </div>
+      </div>
+
+      <!-- Panel: Custom Endpoint / Source -->
+      <div id="mode-panel-custom" class="panel-box" style="display:none;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+          <strong style="font-size:11.5px;" data-i18n="Saved Custom Sources">Saved Custom Sources</strong>
+          <button type="button" id="new-custom-btn" class="btn btn-xs" data-i18n="Add Custom Source">Add Custom Source</button>
+        </div>
+        <div id="custom-sources-list" class="custom-list"></div>
+
+        <form id="custom-source-form" class="panel-box" style="background:var(--bg-subtle);padding:8px;">
+          <div class="presets-row">
+            <span style="font-size:10.5px;color:var(--muted);" data-i18n="Quick Presets">Quick Presets</span>:
+            <button type="button" class="preset-chip" data-preset="openai">OpenAI</button>
+            <button type="button" class="preset-chip" data-preset="deepseek">DeepSeek</button>
+            <button type="button" class="preset-chip" data-preset="anthropic">Anthropic</button>
+            <button type="button" class="preset-chip" data-preset="gemini">Gemini</button>
+            <button type="button" class="preset-chip" data-preset="openrouter">OpenRouter</button>
+            <button type="button" class="preset-chip" data-preset="ollama">Ollama</button>
+          </div>
+          <div class="form-row">
+            <div class="field">
+              <label data-i18n="Source Name">Source Name</label>
+              <input id="cs-name" class="input" placeholder="DeepSeek V3 / Local Qwen" required />
+            </div>
+            <div class="field">
+              <label data-i18n="API Protocol">API Protocol</label>
+              <select id="cs-api" class="select">
+                <option value="openai-completions">OpenAI Chat Completions (/v1/chat/completions)</option>
+                <option value="openai-responses">OpenAI Responses (/v1/responses)</option>
+                <option value="anthropic-messages">Anthropic Messages (/v1/messages)</option>
+                <option value="google-generative-ai">Google Gemini</option>
+              </select>
+            </div>
+            <div class="field">
+              <label data-i18n="Base URL">Base URL</label>
+              <input id="cs-baseurl" class="input mono" placeholder="https://api.openai.com/v1" required />
+            </div>
+            <div class="field">
+              <label data-i18n="Model ID">Model ID</label>
+              <input id="cs-modelid" class="input mono" placeholder="gpt-4.1-mini / deepseek-chat" required />
+            </div>
+            <div class="field">
+              <label data-i18n="API Key">API Key</label>
+              <input id="cs-apikey" type="password" class="input mono" data-i18n-placeholder="Leave blank to keep saved key or for local keyless endpoints" placeholder="Leave blank to keep saved key or for local keyless endpoints" />
+              <div id="cs-key-status" style="display:none;align-items:center;gap:6px;font-size:10px;color:var(--muted);">
+                <span class="badge ok" id="cs-key-masked"></span>
+                <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;">
+                  <input type="checkbox" id="cs-clear-key" />
+                  <span data-i18n="Clear Saved Key">Clear Saved Key</span>
+                </label>
+              </div>
+            </div>
+            <div class="field">
+              <label data-i18n="Custom Headers (JSON, optional)">Custom Headers (JSON, optional)</label>
+              <input id="cs-headers" class="input mono" placeholder='{"X-Custom-Header":"value"}' />
+            </div>
+          </div>
+          <label class="check-label">
+            <input type="checkbox" id="cs-vision" checked />
+            <span data-i18n="Supports Vision (box-select image translation)">Supports Vision (box-select image translation)</span>
+          </label>
+          <div style="display:flex;justify-content:flex-end;gap:6px;">
+            <button type="button" id="test-custom-btn" class="btn btn-xs" data-i18n="Test Connection">Test Connection</button>
+            <button type="submit" id="save-custom-btn" class="btn btn-primary btn-xs" data-i18n="Save Source">Save Source</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="source-banner" class="banner"></div>
+    </div>
+  </section>
+
+  <!-- Minimalist Row 2: Compact Language & Style Bar -->
+  <div id="lang-strip" class="lang-strip">
+    <div class="lang-group">
+      <select id="src-lang" class="mini-select" aria-label="Source Language">
+        <option value="Auto">Auto</option>
+        <option value="English">English</option>
+        <option value="Chinese (Simplified)">简体中文</option>
+        <option value="Japanese">日本語</option>
+        <option value="Korean">한국어</option>
+        <option value="French">Français</option>
+        <option value="German">Deutsch</option>
+      </select>
+      <button type="button" id="swap-langs-btn" class="swap-btn" title="Swap">⇄</button>
+      <select id="tgt-lang" class="mini-select" aria-label="Target Language">
+        <option value="Chinese (Simplified)">简体中文</option>
+        <option value="English">English</option>
+        <option value="Japanese">日本語</option>
+        <option value="Korean">한국어</option>
+        <option value="French">Français</option>
+        <option value="German">Deutsch</option>
+      </select>
+    </div>
+
+    <select id="style-select" class="mini-select style-select" aria-label="Style">
+      <option value="academic" data-i18n="Academic">Academic</option>
+      <option value="natural" data-i18n="Natural">Natural</option>
+      <option value="concise" data-i18n="Concise">Concise</option>
+      <option value="latex" data-i18n="LaTeX Source">LaTeX Source</option>
+    </select>
+  </div>
+
+  <main class="content">
+    <!-- VIEW 1: MINIMALIST WORKSPACE -->
+    <div id="view-workspace">
+      <div class="section-box source-section">
+        <div class="section-head">
+          <span data-i18n="Source">Source</span>
+          <button type="button" id="clear-input-btn" class="ghost-btn" style="display:none;padding:1px 5px;font-size:10.5px;" data-i18n="Clear">Clear</button>
+        </div>
+
+        <div id="attach-box" class="attach-box" style="display:none;">
+          <div class="attach-left">
+            <img id="attach-thumb" class="attach-thumb" alt="PDF Snapshot" />
+            <div style="min-width:0;">
+              <div style="font-size:10.5px;font-weight:600;color:var(--accent);" data-i18n="Attached PDF Snapshot">Attached PDF Snapshot</div>
+              <div id="attach-meta" class="mono" style="font-size:10px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></div>
+            </div>
+          </div>
+          <button type="button" id="remove-image-btn" class="ghost-btn" style="padding:1px 5px;" title="Remove image">×</button>
+        </div>
+
+        <textarea
+          id="source-input"
+          class="source-textarea"
+          data-i18n-placeholder="Paste text or send from PDF selection / box-select…"
+          placeholder="Paste text or send from PDF selection / box-select…"
+        ></textarea>
+
+        <div id="workspace-banner" class="banner"></div>
+
+        <div class="source-foot">
+          <span class="shortcut-hint mono">⌘↵</span>
+          <div style="display:flex;gap:5px;align-items:center;">
+            <button type="button" id="stop-btn" class="btn btn-xs btn-danger" style="display:none;" data-i18n="Stop">Stop</button>
+            <button type="button" id="translate-btn" class="btn btn-primary btn-xs" data-i18n="Translate">Translate</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-box output-section">
+        <div class="section-head">
+          <span data-i18n="Output">Output</span>
+          <div style="display:flex;gap:3px;align-items:center;">
+            <button type="button" id="copy-output-btn" class="ghost-btn" style="padding:2px 6px;font-size:10.5px;" data-i18n="Copy">Copy</button>
+            <button type="button" id="insert-tex-btn" class="ghost-btn" style="padding:2px 6px;font-size:10.5px;" data-i18n="Insert into .tex">Insert into .tex</button>
+            <button type="button" id="replace-tex-btn" class="btn btn-primary btn-xs" style="display:none;padding:2px 6px;font-size:10.5px;" data-i18n="Replace Block">Replace Block</button>
+          </div>
+        </div>
+
+        <div id="output-box" class="output-box"></div>
+        <div id="agent-tools-box" class="tools-strip" style="display:none;"></div>
+        <div id="harness-meta" class="harness-meta mono" style="display:none;"></div>
+      </div>
+    </div>
+
+    <!-- VIEW 2: GLOSSARY -->
+    <div id="view-glossary" class="subview">
+      <div class="subview-bar">
+        <button type="button" id="glossary-back-btn" class="ghost-btn" data-i18n="Back">Back</button>
+        <strong style="font-size:11.5px;color:var(--muted);" data-i18n="Glossary">Glossary</strong>
+      </div>
+      <form id="glossary-form" class="panel-box">
+        <div class="form-row">
+          <div class="field">
+            <label data-i18n="Source Term">Source Term</label>
+            <input id="gl-source" class="input" placeholder="e.g. Transformer / Latent Space" required />
+          </div>
+          <div class="field">
+            <label data-i18n="Target Term">Target Term</label>
+            <input id="gl-target" class="input" placeholder="e.g. Transformer / 隐空间" required />
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <input id="gl-note" class="input" style="flex:1;" data-i18n-placeholder="Note (optional)" placeholder="Note (optional)" />
+          <button type="submit" class="btn btn-primary btn-xs" data-i18n="Add Term">Add Term</button>
+        </div>
+      </form>
+      <div id="glossary-list" style="display:flex;flex-direction:column;gap:6px;"></div>
+    </div>
+
+    <!-- VIEW 3: HISTORY -->
+    <div id="view-history" class="subview">
+      <div class="subview-bar">
+        <button type="button" id="history-back-btn" class="ghost-btn" data-i18n="Back">Back</button>
+        <button type="button" id="clear-history-btn" class="btn btn-xs btn-danger" data-i18n="Clear History">Clear History</button>
+      </div>
+      <div id="history-list" style="display:flex;flex-direction:column;gap:6px;"></div>
+    </div>
+  </main>
+</div>
+
+<script>
+(function () {
+  var PRESETS = {
+    openai: { name: "OpenAI", api: "openai-completions", baseUrl: "https://api.openai.com/v1", modelId: "gpt-4.1-mini", vision: true },
+    deepseek: { name: "DeepSeek", api: "openai-completions", baseUrl: "https://api.deepseek.com/v1", modelId: "deepseek-chat", vision: false },
+    anthropic: { name: "Anthropic", api: "anthropic-messages", baseUrl: "https://api.anthropic.com", modelId: "claude-sonnet-4-20250514", vision: true },
+    gemini: { name: "Google Gemini", api: "google-generative-ai", baseUrl: "https://generativelanguage.googleapis.com/v1beta", modelId: "gemini-2.5-flash", vision: true },
+    openrouter: { name: "OpenRouter", api: "openai-completions", baseUrl: "https://openrouter.ai/api/v1", modelId: "openai/gpt-4.1-mini", vision: true },
+    ollama: { name: "Ollama Local", api: "openai-completions", baseUrl: "http://127.0.0.1:11434/v1", modelId: "qwen2.5:7b", vision: false }
+  };
+
+  var state = {
+    activeTab: "workspace",
+    drawerOpen: false,
+    config: null,
+    piHarness: null,
+    editingCustomId: null,
+    imageBase64: "",
+    paperContext: null,
+    handoff: null,
+    streaming: false,
+    abortController: null,
+    glossary: [],
+    history: [],
+    lastResult: null,
+    lastTools: []
+  };
+
+  function tx(key) {
+    if (window.PaperPiI18n && typeof window.PaperPiI18n.tx === "function") {
+      return window.PaperPiI18n.tx(key);
+    }
+    return key;
+  }
+
+  function showBanner(elId, msg, kind) {
+    var el = document.getElementById(elId);
+    if (!el) return;
+    if (!msg) {
+      el.className = "banner";
+      el.textContent = "";
+      return;
+    }
+    el.className = "banner show " + (kind === "ok" ? "ok" : kind === "err" ? "err" : "");
+    el.textContent = msg;
+  }
+
+  function formatActiveSourceLabel() {
+    var cfg = state.config;
+    var pi = state.piHarness;
+    if (!cfg) return "Loading…";
+    if (cfg.sourceMode === "custom") {
+      var cs = (cfg.customSources || []).find(function (s) { return s.id === cfg.activeCustomSourceId; }) || cfg.customSources[0];
+      if (cs) return cs.name + " · " + cs.modelId;
+      return tx("Custom Endpoint / Source");
+    }
+    if (cfg.sourceMode === "pi-provider") {
+      return (cfg.piProviderId || "Pi") + "/" + (cfg.piModelId || "default");
+    }
+    if (pi && pi.activeProvider) {
+      return pi.activeProvider + "/" + (pi.activeModel || "");
+    }
+    return tx("Follow PaperPi Default");
+  }
+
+  function renderTopBar() {
+    var cfg = state.config;
+    var pi = state.piHarness;
+    document.getElementById("source-pill-text").textContent = formatActiveSourceLabel();
+    var dot = document.getElementById("source-dot");
+    var isOk = cfg && cfg.sourceMode === "custom"
+      ? Boolean((cfg.customSources || []).length > 0)
+      : cfg && cfg.sourceMode === "pi-provider"
+        ? Boolean(pi && pi.providers.some(function (p) { return p.id === cfg.piProviderId && p.configured; }))
+        : Boolean(pi && pi.ready);
+    dot.className = isOk ? "dot" : "dot warn";
+
+    if (cfg) {
+      document.getElementById("harness-mode-select").value = cfg.harnessMode || "fast";
+      document.getElementById("src-lang").value = cfg.defaultSourceLang || "Auto";
+      document.getElementById("tgt-lang").value = cfg.defaultTargetLang || "Chinese (Simplified)";
+      document.getElementById("style-select").value = cfg.defaultStyle || "academic";
+      document.getElementById("preserve-latex-check").checked = cfg.preserveLatex !== false;
+    }
+
+    document.getElementById("source-pill").classList.toggle("open", state.drawerOpen);
+    var toggleBtn = document.getElementById("toggle-source-btn");
+    toggleBtn.textContent = state.drawerOpen ? tx("Hide Config") : tx("Configure Source");
+    toggleBtn.classList.toggle("active", state.drawerOpen);
+    document.getElementById("source-drawer").style.display = state.drawerOpen ? "block" : "none";
+  }
+
+  function populateCustomForm(src) {
+    state.editingCustomId = src ? src.id : null;
+    document.getElementById("cs-name").value = src ? src.name : "";
+    document.getElementById("cs-api").value = src ? src.api : "openai-completions";
+    document.getElementById("cs-baseurl").value = src ? src.baseUrl : "";
+    document.getElementById("cs-modelid").value = src ? src.modelId : "";
+    document.getElementById("cs-apikey").value = "";
+    document.getElementById("cs-clear-key").checked = false;
+    document.getElementById("cs-headers").value = src && src.headers ? JSON.stringify(src.headers) : "";
+    document.getElementById("cs-vision").checked = src ? src.vision !== false : true;
+    var keyStatus = document.getElementById("cs-key-status");
+    if (src && src.hasApiKey) {
+      keyStatus.style.display = "flex";
+      document.getElementById("cs-key-masked").textContent = tx("Saved key") + ": " + src.apiKeyMasked;
+    } else {
+      keyStatus.style.display = "none";
+    }
+    document.getElementById("save-custom-btn").textContent = src ? tx("Update Source") : tx("Save Source");
+  }
+
+  function populatePiModelSelect(providerId, selectedModelId) {
+    var sel = document.getElementById("pi-model-select");
+    sel.innerHTML = "";
+    var prov = (state.piHarness && state.piHarness.providers || []).find(function (p) { return p.id === providerId; });
+    var models = prov ? prov.models : [];
+    for (var i = 0; i < models.length; i++) {
+      var opt = document.createElement("option");
+      opt.value = models[i].id;
+      opt.textContent = models[i].id + (models[i].vision ? " [vision]" : "");
+      if (models[i].id === selectedModelId) opt.selected = true;
+      sel.appendChild(opt);
+    }
+    if (selectedModelId && !models.some(function (m) { return m.id === selectedModelId; })) {
+      document.getElementById("pi-model-manual").value = selectedModelId;
+    } else {
+      document.getElementById("pi-model-manual").value = "";
+    }
+  }
+
+  function renderSourceDrawer() {
+    var cfg = state.config;
+    var pi = state.piHarness;
+    if (!cfg) return;
+
+    var modes = ["default", "pi-provider", "custom"];
+    document.querySelectorAll("[data-smode]").forEach(function (btn) {
+      var m = btn.getAttribute("data-smode");
+      btn.classList.toggle("active", m === cfg.sourceMode);
+    });
+    for (var i = 0; i < modes.length; i++) {
+      var p = document.getElementById("mode-panel-" + modes[i]);
+      if (p) p.style.display = cfg.sourceMode === modes[i] ? "flex" : "none";
+    }
+
+    var defLabel = pi && pi.activeProvider ? (pi.activeProvider + " / " + (pi.activeModel || "")) : "Not configured";
+    document.getElementById("default-target-label").textContent = defLabel;
+
+    var provSel = document.getElementById("pi-provider-select");
+    var providers = (pi && pi.providers) || [];
+    var prevProv = cfg.piProviderId || (pi && pi.activeProvider) || (providers[0] ? providers[0].id : "");
+    provSel.innerHTML = "";
+    for (var j = 0; j < providers.length; j++) {
+      var pr = providers[j];
+      var opt = document.createElement("option");
+      opt.value = pr.id;
+      opt.textContent = (pr.configured ? "✓ " : "○ ") + pr.name + " (" + pr.id + ")";
+      if (pr.id === prevProv) opt.selected = true;
+      provSel.appendChild(opt);
+    }
+    populatePiModelSelect(provSel.value, cfg.piModelId || (pi && pi.activeProvider === provSel.value ? pi.activeModel : ""));
+
+    var listEl = document.getElementById("custom-sources-list");
+    listEl.innerHTML = "";
+    var sources = cfg.customSources || [];
+    if (sources.length === 0) {
+      var empty = document.createElement("div");
+      empty.style.fontSize = "11px";
+      empty.style.color = "var(--muted)";
+      empty.textContent = tx("No custom sources yet. Add one below or pick a quick preset.");
+      listEl.appendChild(empty);
+    } else {
+      for (var k = 0; k < sources.length; k++) {
+        (function (src) {
+          var row = document.createElement("div");
+          row.className = "custom-item" + (src.id === cfg.activeCustomSourceId ? " active" : "");
+
+          var left = document.createElement("div");
+          left.className = "custom-item-main";
+          left.onclick = function () {
+            void updateConfig({ sourceMode: "custom", activeCustomSourceId: src.id });
+          };
+          var radio = document.createElement("input");
+          radio.type = "radio";
+          radio.checked = src.id === cfg.activeCustomSourceId;
+          radio.readOnly = true;
+          var textWrap = document.createElement("div");
+          textWrap.style.minWidth = "0";
+          var title = document.createElement("div");
+          title.style.fontSize = "11.5px";
+          title.style.fontWeight = "600";
+          title.textContent = src.name;
+          var sub = document.createElement("div");
+          sub.className = "mono";
+          sub.style.fontSize = "10px";
+          sub.style.color = "var(--muted)";
+          sub.style.overflow = "hidden";
+          sub.style.textOverflow = "ellipsis";
+          sub.style.whiteSpace = "nowrap";
+          sub.textContent = src.api + " · " + src.modelId;
+          textWrap.appendChild(title);
+          textWrap.appendChild(sub);
+          left.appendChild(radio);
+          left.appendChild(textWrap);
+
+          var right = document.createElement("div");
+          right.style.display = "flex";
+          right.style.gap = "4px";
+          right.style.alignItems = "center";
+          var editBtn = document.createElement("button");
+          editBtn.type = "button";
+          editBtn.className = "btn btn-xs";
+          editBtn.textContent = tx("Edit");
+          editBtn.onclick = function () { populateCustomForm(src); };
+          var delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "btn btn-xs btn-danger";
+          delBtn.textContent = tx("Delete");
+          delBtn.onclick = function () { void removeCustomSource(src.id); };
+          right.appendChild(editBtn);
+          right.appendChild(delBtn);
+
+          row.appendChild(left);
+          row.appendChild(right);
+          listEl.appendChild(row);
+        })(sources[k]);
+      }
+    }
+  }
+
+  function renderAttachment() {
+    var box = document.getElementById("attach-box");
+    if (!state.imageBase64) {
+      box.style.display = "none";
+      return;
+    }
+    box.style.display = "flex";
+    document.getElementById("attach-thumb").src = state.imageBase64;
+    var metaParts = [];
+    if (state.handoff && state.handoff.file) {
+      metaParts.push(state.handoff.file + ":L" + state.handoff.element.startLine + "-" + state.handoff.element.endLine);
+    } else if (state.paperContext) {
+      if (state.paperContext.page) metaParts.push("p." + state.paperContext.page);
+      if (state.paperContext.paperTitle) metaParts.push(state.paperContext.paperTitle);
+    }
+    document.getElementById("attach-meta").textContent = metaParts.join(" · ");
+  }
+
+  function renderWorkspaceOutput() {
+    var toolsBox = document.getElementById("agent-tools-box");
+    toolsBox.innerHTML = "";
+    if (state.lastTools && state.lastTools.length > 0) {
+      toolsBox.style.display = "flex";
+      for (var i = 0; i < state.lastTools.length; i++) {
+        var tc = state.lastTools[i];
+        var chip = document.createElement("span");
+        chip.className = "tool-chip mono";
+        chip.textContent = (tc.done === false ? "⏳ " : "✓ ") + tc.name + (tc.durationMs ? " · " + tc.durationMs + "ms" : "");
+        toolsBox.appendChild(chip);
+      }
+    } else {
+      toolsBox.style.display = "none";
+    }
+
+    var metaEl = document.getElementById("harness-meta");
+    if (state.lastResult) {
+      var r = state.lastResult;
+      metaEl.textContent = (r.providerId || "default") + "/" + (r.modelId || "") +
+        (r.harnessMode ? " · " + r.harnessMode : "") +
+        (typeof r.latencyMs === "number" ? " · " + r.latencyMs + "ms" : "");
+      metaEl.style.display = "block";
+    } else {
+      metaEl.style.display = "none";
+    }
+    document.getElementById("replace-tex-btn").style.display = state.handoff ? "inline-flex" : "none";
+  }
+
+  function renderGlossary() {
+    var listEl = document.getElementById("glossary-list");
+    listEl.innerHTML = "";
+    if (!state.glossary.length) {
+      var emp = document.createElement("div");
+      emp.className = "empty";
+      emp.textContent = tx("No glossary terms yet. Terms added here are injected into Pi Harness prompts.");
+      listEl.appendChild(emp);
+      return;
+    }
+    for (var i = 0; i < state.glossary.length; i++) {
+      (function (item) {
+        var card = document.createElement("div");
+        card.className = "item-card";
+        var row = document.createElement("div");
+        row.style.display = "flex";
+        row.style.justifyContent = "space-between";
+        row.style.alignItems = "center";
+        row.style.gap = "6px";
+        var txt = document.createElement("div");
+        txt.style.fontSize = "12px";
+        txt.innerHTML = "<strong>" + escapeHtml(item.source) + "</strong> → <span style='color:var(--accent);font-weight:600;'>" + escapeHtml(item.target) + "</span>" +
+          (item.note ? " <span style='color:var(--muted);font-size:10.5px;'>(" + escapeHtml(item.note) + ")</span>" : "");
+        var del = document.createElement("button");
+        del.type = "button";
+        del.className = "btn btn-xs btn-danger";
+        del.textContent = tx("Delete");
+        del.onclick = function () { void deleteGlossaryItem(item.id); };
+        row.appendChild(txt);
+        row.appendChild(del);
+        card.appendChild(row);
+        listEl.appendChild(card);
+      })(state.glossary[i]);
+    }
+  }
+
+  function renderHistory() {
+    var listEl = document.getElementById("history-list");
+    listEl.innerHTML = "";
+    if (!state.history.length) {
+      var emp = document.createElement("div");
+      emp.className = "empty";
+      emp.textContent = tx("No translation history yet.");
+      listEl.appendChild(emp);
+      return;
+    }
+    for (var i = 0; i < state.history.length; i++) {
+      (function (item) {
+        var card = document.createElement("div");
+        card.className = "item-card";
+        var meta = document.createElement("div");
+        meta.style.display = "flex";
+        meta.style.justifyContent = "space-between";
+        meta.style.gap = "6px";
+        meta.style.fontSize = "10px";
+        meta.style.color = "var(--muted)";
+        meta.innerHTML = "<span class='mono'>" + escapeHtml(item.sourceLang + " → " + item.targetLang + " · " + item.providerLabel) + "</span>" +
+          "<span>" + escapeHtml(new Date(item.createdAt).toLocaleTimeString()) + "</span>";
+        var src = document.createElement("div");
+        src.style.fontSize = "11.5px";
+        src.style.color = "var(--muted)";
+        src.style.whiteSpace = "pre-wrap";
+        src.textContent = item.sourceText.slice(0, 160) + (item.sourceText.length > 160 ? "…" : "");
+        var tgt = document.createElement("div");
+        tgt.style.fontSize = "12px";
+        tgt.style.whiteSpace = "pre-wrap";
+        tgt.textContent = item.translatedText.slice(0, 260) + (item.translatedText.length > 260 ? "…" : "");
+        var actions = document.createElement("div");
+        actions.style.display = "flex";
+        actions.style.gap = "5px";
+        var reuseBtn = document.createElement("button");
+        reuseBtn.type = "button";
+        reuseBtn.className = "btn btn-xs";
+        reuseBtn.textContent = tx("Reuse");
+        reuseBtn.onclick = function () {
+          document.getElementById("source-input").value = item.sourceText;
+          document.getElementById("output-box").textContent = item.translatedText;
+          updateInputStats();
+          switchTab("workspace");
+        };
+        var copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "btn btn-xs";
+        copyBtn.textContent = tx("Copy");
+        copyBtn.onclick = function () {
+          void navigator.clipboard.writeText(item.translatedText).catch(function () {});
+        };
+        actions.appendChild(reuseBtn);
+        actions.appendChild(copyBtn);
+        card.appendChild(meta);
+        card.appendChild(src);
+        card.appendChild(tgt);
+        card.appendChild(actions);
+        listEl.appendChild(card);
+      })(state.history[i]);
+    }
+  }
+
+  function escapeHtml(s) {
+    return String(s || "").replace(/[&<>"]/g, function (ch) {
+      return ch === "&" ? "&amp;" : ch === "<" ? "&lt;" : ch === ">" ? "&gt;" : "&quot;";
+    });
+  }
+
+  function renderAll() {
+    renderTopBar();
+    renderSourceDrawer();
+    renderAttachment();
+    renderWorkspaceOutput();
+    renderGlossary();
+    renderHistory();
+  }
+
+  function switchTab(tab) {
+    state.activeTab = tab;
+    document.querySelectorAll(".topbar-actions [data-tab]").forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-tab") === tab);
+    });
+    document.getElementById("lang-strip").style.display = tab === "workspace" ? "flex" : "none";
+    document.getElementById("view-workspace").style.display = tab === "workspace" ? "flex" : "none";
+    document.getElementById("view-glossary").style.display = tab === "glossary" ? "flex" : "none";
+    document.getElementById("view-history").style.display = tab === "history" ? "flex" : "none";
+  }
+
+  async function loadStatus() {
+    var res = await fetch("/api/p/translator/status");
+    if (!res.ok) return;
+    var data = await res.json();
+    state.config = data.config;
+    state.piHarness = data.piHarness;
+    renderAll();
+  }
+
+  async function loadGlossary() {
+    var res = await fetch("/api/p/translator/glossary");
+    if (!res.ok) return;
+    var data = await res.json();
+    state.glossary = data.entries || [];
+    renderGlossary();
+  }
+
+  async function loadHistory() {
+    var res = await fetch("/api/p/translator/history");
+    if (!res.ok) return;
+    var data = await res.json();
+    state.history = data.history || [];
+    renderHistory();
+  }
+
+  async function updateConfig(patch) {
+    var res = await fetch("/api/p/translator/config", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch)
+    });
+    var data = await res.json();
+    if (data.config) {
+      state.config = data.config;
+      renderAll();
+    }
+  }
+
+  async function removeCustomSource(id) {
+    var res = await fetch("/api/p/translator/sources/" + encodeURIComponent(id), { method: "DELETE" });
+    var data = await res.json();
+    if (data.config) {
+      state.config = data.config;
+      if (state.editingCustomId === id) populateCustomForm(null);
+      renderAll();
+    }
+  }
+
+  async function deleteGlossaryItem(id) {
+    var res = await fetch("/api/p/translator/glossary/" + encodeURIComponent(id), { method: "DELETE" });
+    var data = await res.json();
+    if (data.entries) {
+      state.glossary = data.entries;
+      renderGlossary();
+    }
+  }
+
+  async function runTestConnection(overrideBody) {
+    showBanner("source-banner", tx("Testing…"), "info");
+    try {
+      var res = await fetch("/api/p/translator/test-source", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(overrideBody || {})
+      });
+      var data = await res.json();
+      if (res.ok && data.ok) {
+        showBanner("source-banner", data.message + (typeof data.latencyMs === "number" ? " · " + data.latencyMs + "ms" : ""), "ok");
+      } else {
+        showBanner("source-banner", data.message || data.error || "Connection failed", "err");
+      }
+    } catch (err) {
+      showBanner("source-banner", err.message || String(err), "err");
+    }
+  }
+
+  function parseHeadersInput(raw) {
+    var trimmed = (raw || "").trim();
+    if (!trimmed) return undefined;
+    var parsed = JSON.parse(trimmed);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("Custom headers must be a JSON object.");
+    }
+    return parsed;
+  }
+
+  function updateInputStats() {
+    var val = document.getElementById("source-input").value || "";
+    var clearBtn = document.getElementById("clear-input-btn");
+    clearBtn.style.display = val.length > 0 || Boolean(state.imageBase64) ? "inline-flex" : "none";
+  }
+
+  async function startTranslation() {
+    var text = document.getElementById("source-input").value.trim();
+    var imageBase64 = state.imageBase64 || "";
+    if (!text && !imageBase64) return;
+    if (state.streaming && state.abortController) {
+      state.abortController.abort();
+    }
+
+    showBanner("workspace-banner", "", "");
+    var outputBox = document.getElementById("output-box");
+    outputBox.textContent = "";
+    state.lastTools = [];
+    state.lastResult = null;
+    state.streaming = true;
+    state.abortController = new AbortController();
+    document.getElementById("translate-btn").disabled = true;
+    document.getElementById("translate-btn").textContent = tx("Translating…");
+    document.getElementById("stop-btn").style.display = "inline-flex";
+    renderWorkspaceOutput();
+
+    try {
+      var payload = {
+        text: text,
+        imageBase64: imageBase64 || undefined,
+        sourceLang: document.getElementById("src-lang").value,
+        targetLang: document.getElementById("tgt-lang").value,
+        style: document.getElementById("style-select").value,
+        preserveLatex: document.getElementById("preserve-latex-check").checked,
+        harnessMode: document.getElementById("harness-mode-select").value,
+        paperTitle: state.paperContext && state.paperContext.paperTitle ? state.paperContext.paperTitle : undefined,
+        page: state.paperContext && state.paperContext.page ? state.paperContext.page : undefined
+      };
+
+      var res = await fetch("/api/p/translator/translate/stream", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: state.abortController.signal
+      });
+      if (!res.ok || !res.body) {
+        var errJson = await res.json().catch(function () { return {}; });
+        throw new Error(errJson.errorMessage || errJson.error || "Translation failed.");
+      }
+
+      var reader = res.body.getReader();
+      var decoder = new TextDecoder();
+      var buf = "";
+      while (true) {
+        var chunk = await reader.read();
+        if (chunk.done) break;
+        buf += decoder.decode(chunk.value, { stream: true });
+        var lines = buf.split("\n");
+        buf = lines.pop() || "";
+        for (var i = 0; i < lines.length; i++) {
+          var line = lines[i].trim();
+          if (!line.startsWith("data:")) continue;
+          var jsonStr = line.slice(5).trim();
+          if (!jsonStr) continue;
+          var ev = JSON.parse(jsonStr);
+          if (ev.type === "delta") {
+            outputBox.textContent = ev.text || "";
+          } else if (ev.type === "tool_start") {
+            state.lastTools.push({ id: ev.toolCallId, name: ev.toolName, done: false });
+            renderWorkspaceOutput();
+          } else if (ev.type === "tool_end") {
+            for (var j = 0; j < state.lastTools.length; j++) {
+              if (state.lastTools[j].id === ev.toolCallId) {
+                state.lastTools[j].done = true;
+                state.lastTools[j].durationMs = ev.durationMs;
+              }
+            }
+            renderWorkspaceOutput();
+          } else if (ev.type === "done") {
+            outputBox.textContent = ev.translatedText || outputBox.textContent;
+            state.lastResult = ev;
+            renderWorkspaceOutput();
+            void loadHistory();
+          } else if (ev.type === "error") {
+            showBanner("workspace-banner", ev.message || "Translation failed.", "err");
+          }
+        }
+      }
+    } catch (err) {
+      if (err.name !== "AbortError") {
+        showBanner("workspace-banner", err.message || String(err), "err");
+      }
+    } finally {
+      state.streaming = false;
+      state.abortController = null;
+      document.getElementById("translate-btn").disabled = false;
+      document.getElementById("translate-btn").textContent = tx("Translate");
+      document.getElementById("stop-btn").style.display = "none";
+    }
+  }
+
+  document.querySelectorAll(".topbar-actions [data-tab]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var target = btn.getAttribute("data-tab");
+      switchTab(state.activeTab === target ? "workspace" : target);
+    });
+  });
+  document.getElementById("glossary-back-btn").addEventListener("click", function () {
+    switchTab("workspace");
+  });
+  document.getElementById("history-back-btn").addEventListener("click", function () {
+    switchTab("workspace");
+  });
+
+  function toggleDrawer() {
+    state.drawerOpen = !state.drawerOpen;
+    renderTopBar();
+  }
+  document.getElementById("toggle-source-btn").addEventListener("click", toggleDrawer);
+  document.getElementById("source-pill").addEventListener("click", toggleDrawer);
+
+  document.querySelectorAll("[data-smode]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      void updateConfig({ sourceMode: btn.getAttribute("data-smode") });
+    });
+  });
+
+  document.getElementById("harness-mode-select").addEventListener("change", function (e) {
+    void updateConfig({ harnessMode: e.target.value });
+  });
+  document.getElementById("src-lang").addEventListener("change", function (e) {
+    void updateConfig({ defaultSourceLang: e.target.value });
+  });
+  document.getElementById("tgt-lang").addEventListener("change", function (e) {
+    void updateConfig({ defaultTargetLang: e.target.value });
+  });
+  document.getElementById("style-select").addEventListener("change", function (e) {
+    void updateConfig({ defaultStyle: e.target.value });
+  });
+  document.getElementById("preserve-latex-check").addEventListener("change", function (e) {
+    void updateConfig({ preserveLatex: e.target.checked });
+  });
+
+  document.getElementById("swap-langs-btn").addEventListener("click", function () {
+    var sEl = document.getElementById("src-lang");
+    var tEl = document.getElementById("tgt-lang");
+    if (sEl.value === "Auto") return;
+    var tmp = sEl.value;
+    sEl.value = tEl.value;
+    tEl.value = tmp;
+    void updateConfig({ defaultSourceLang: sEl.value, defaultTargetLang: tEl.value });
+  });
+
+  document.getElementById("pi-provider-select").addEventListener("change", function (e) {
+    populatePiModelSelect(e.target.value, "");
+  });
+  document.getElementById("save-pi-provider-btn").addEventListener("click", function () {
+    var provId = document.getElementById("pi-provider-select").value;
+    var manual = document.getElementById("pi-model-manual").value.trim();
+    var modelId = manual || document.getElementById("pi-model-select").value;
+    void updateConfig({ sourceMode: "pi-provider", piProviderId: provId, piModelId: modelId });
+  });
+  document.getElementById("test-default-btn").addEventListener("click", function () {
+    void runTestConnection({ sourceMode: "default" });
+  });
+  document.getElementById("test-pi-provider-btn").addEventListener("click", function () {
+    var provId = document.getElementById("pi-provider-select").value;
+    var manual = document.getElementById("pi-model-manual").value.trim();
+    var modelId = manual || document.getElementById("pi-model-select").value;
+    void runTestConnection({ sourceMode: "pi-provider", piProviderId: provId, piModelId: modelId });
+  });
+
+  document.querySelectorAll("[data-preset]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var p = PRESETS[btn.getAttribute("data-preset")];
+      if (!p) return;
+      document.getElementById("cs-name").value = p.name;
+      document.getElementById("cs-api").value = p.api;
+      document.getElementById("cs-baseurl").value = p.baseUrl;
+      document.getElementById("cs-modelid").value = p.modelId;
+      document.getElementById("cs-vision").checked = p.vision;
+    });
+  });
+
+  document.getElementById("new-custom-btn").addEventListener("click", function () {
+    populateCustomForm(null);
+  });
+
+  document.getElementById("test-custom-btn").addEventListener("click", function () {
+    try {
+      var headers = parseHeadersInput(document.getElementById("cs-headers").value) || {};
+      void runTestConnection({
+        sourceMode: "custom",
+        customSource: {
+          id: state.editingCustomId || undefined,
+          name: document.getElementById("cs-name").value.trim() || "Custom Source",
+          api: document.getElementById("cs-api").value,
+          baseUrl: document.getElementById("cs-baseurl").value.trim(),
+          modelId: document.getElementById("cs-modelid").value.trim(),
+          apiKey: document.getElementById("cs-apikey").value.trim() || undefined,
+          clearApiKey: document.getElementById("cs-clear-key").checked,
+          headers: headers,
+          vision: document.getElementById("cs-vision").checked
+        }
+      });
+    } catch (err) {
+      showBanner("source-banner", err.message || String(err), "err");
+    }
+  });
+
+  document.getElementById("custom-source-form").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    try {
+      var headers = parseHeadersInput(document.getElementById("cs-headers").value) || {};
+      var payload = {
+        name: document.getElementById("cs-name").value.trim(),
+        api: document.getElementById("cs-api").value,
+        baseUrl: document.getElementById("cs-baseurl").value.trim(),
+        modelId: document.getElementById("cs-modelid").value.trim(),
+        apiKey: document.getElementById("cs-apikey").value.trim() || undefined,
+        clearApiKey: document.getElementById("cs-clear-key").checked,
+        headers: headers,
+        vision: document.getElementById("cs-vision").checked
+      };
+      var url = state.editingCustomId
+        ? "/api/p/translator/sources/" + encodeURIComponent(state.editingCustomId)
+        : "/api/p/translator/sources";
+      var method = state.editingCustomId ? "PUT" : "POST";
+      var res = await fetch(url, {
+        method: method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      var data = await res.json();
+      if (!res.ok || !data.ok) {
+        showBanner("source-banner", data.error || "Failed to save custom source", "err");
+        return;
+      }
+      state.config = data.config;
+      if (
+        data.source &&
+        (state.config.sourceMode !== "custom" ||
+          state.config.activeCustomSourceId !== data.source.id)
+      ) {
+        await updateConfig({ sourceMode: "custom", activeCustomSourceId: data.source.id });
+      } else {
+        renderAll();
+      }
+      populateCustomForm(null);
+      showBanner("source-banner", tx("Save Source") + " ✓", "ok");
+    } catch (err) {
+      showBanner("source-banner", err.message || String(err), "err");
+    }
+  });
+
+  document.getElementById("source-input").addEventListener("input", updateInputStats);
+  document.getElementById("source-input").addEventListener("keydown", function (e) {
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+      e.preventDefault();
+      void startTranslation();
+    }
+  });
+  document.getElementById("translate-btn").addEventListener("click", function () {
+    void startTranslation();
+  });
+  document.getElementById("stop-btn").addEventListener("click", function () {
+    if (state.abortController) state.abortController.abort();
+  });
+  document.getElementById("remove-image-btn").addEventListener("click", function () {
+    state.imageBase64 = "";
+    updateInputStats();
+    renderAttachment();
+  });
+  document.getElementById("clear-input-btn").addEventListener("click", function () {
+    document.getElementById("source-input").value = "";
+    document.getElementById("output-box").textContent = "";
+    state.imageBase64 = "";
+    state.handoff = null;
+    state.lastResult = null;
+    state.lastTools = [];
+    updateInputStats();
+    renderAttachment();
+    renderWorkspaceOutput();
+  });
+
+  document.getElementById("copy-output-btn").addEventListener("click", function () {
+    var out = document.getElementById("output-box").textContent || "";
+    if (!out) return;
+    void navigator.clipboard.writeText(out).then(function () {
+      var btn = document.getElementById("copy-output-btn");
+      btn.textContent = tx("Copied");
+      setTimeout(function () { btn.textContent = tx("Copy"); }, 1200);
+    }).catch(function () {});
+  });
+
+  document.getElementById("insert-tex-btn").addEventListener("click", function () {
+    var out = document.getElementById("output-box").textContent || "";
+    if (!out || !window.parent || window.parent === window) return;
+    var targetFile = (state.handoff && state.handoff.file) || "sections/02-related.tex";
+    window.parent.postMessage({
+      type: "paperpi:insert-tex",
+      file: targetFile,
+      snippet: out,
+      navigateToWrite: true
+    }, window.location.origin);
+  });
+
+  document.getElementById("replace-tex-btn").addEventListener("click", function () {
+    var out = document.getElementById("output-box").textContent || "";
+    if (!out || !state.handoff || !window.parent || window.parent === window) return;
+    window.parent.postMessage({
+      type: "paperpi:replace-tex",
+      file: state.handoff.file,
+      startLine: state.handoff.element.startLine,
+      endLine: state.handoff.element.endLine,
+      expectedSnippet: state.handoff.latexSource,
+      newSnippet: out,
+      elementKind: state.handoff.element.kind,
+      fingerprint: state.handoff.element.fingerprint,
+      navigateToWrite: true
+    }, window.location.origin);
+  });
+
+  document.getElementById("glossary-form").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    var res = await fetch("/api/p/translator/glossary", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        source: document.getElementById("gl-source").value,
+        target: document.getElementById("gl-target").value,
+        note: document.getElementById("gl-note").value
+      })
+    });
+    var data = await res.json();
+    if (res.ok && data.entries) {
+      state.glossary = data.entries;
+      document.getElementById("gl-source").value = "";
+      document.getElementById("gl-target").value = "";
+      document.getElementById("gl-note").value = "";
+      renderGlossary();
+    }
+  });
+
+  document.getElementById("clear-history-btn").addEventListener("click", async function () {
+    await fetch("/api/p/translator/history", { method: "DELETE" });
+    state.history = [];
+    renderHistory();
+  });
+
+  // Host bridge messages
+  window.addEventListener("message", function (e) {
+    if (e.origin !== window.location.origin) return;
+    var data = e.data;
+    if (!data || !data.type) return;
+
+    if (data.type === "paperpi:reader-context") {
+      state.paperContext = data.paper || null;
+    } else if (data.type === "paperpi:reader-selection" && data.selection) {
+      var sel = data.selection;
+      var ann = sel.annotation || null;
+      var nextText = sel.text || sel.content || (ann && (ann.text || ann.note)) || "";
+      var nextImg = sel.imageBase64 || "";
+      var isRegion = Boolean(ann && ann.kind === "region") || sel.kind === "region" || !nextText;
+      var nextPage = sel.page || (ann && ann.page) || undefined;
+      state.handoff = null;
+      state.paperContext = {
+        paperId: sel.paperId || (state.paperContext && state.paperContext.paperId),
+        paperTitle: sel.paperTitle || (state.paperContext && state.paperContext.paperTitle) || "",
+        page: nextPage
+      };
+      document.getElementById("source-input").value = nextText;
+      state.imageBase64 = isRegion ? nextImg : "";
+      updateInputStats();
+      renderAttachment();
+      renderWorkspaceOutput();
+      switchTab("workspace");
+      if (nextText || state.imageBase64) {
+        void startTranslation();
+      }
+    } else if (data.type === "paperpi:handoff" && data.payload) {
+      var p = data.payload;
+      state.handoff = p;
+      state.paperContext = { page: p.page, paperTitle: p.file };
+      document.getElementById("source-input").value = p.latexSource || "";
+      state.imageBase64 = p.latexSource ? "" : (p.snapshotDataUrl || "");
+      updateInputStats();
+      renderAttachment();
+      renderWorkspaceOutput();
+      switchTab("workspace");
+      if (p.latexSource || state.imageBase64) {
+        void startTranslation();
+      }
+    }
+  });
+
+  if (window.parent && window.parent !== window) {
+    window.parent.postMessage({ type: "paperpi:reader-context-ready" }, window.location.origin);
+    window.parent.postMessage({ type: "paperpi:handoff-ready" }, window.location.origin);
+  }
+
+  if (window.PaperPiEvents) {
+    window.PaperPiEvents.subscribe(function (msg) {
+      if (msg.type === "translator:config") {
+        state.config = msg.payload;
+        renderAll();
+      } else if (msg.type === "translator:history") {
+        void loadHistory();
+      } else if (msg.type === "workspace:switched" || msg.type === "plugins:updated") {
+        void loadStatus();
+        void loadGlossary();
+        void loadHistory();
+      }
+    });
+  }
+
+  window.PaperPiI18n && window.PaperPiI18n.onChange && window.PaperPiI18n.onChange(function () { renderAll(); });
+  window.PaperPiI18n && window.PaperPiI18n.ready && window.PaperPiI18n.ready();
+  window.PaperPiTheme && window.PaperPiTheme.ready && window.PaperPiTheme.ready();
+
+  void loadStatus();
+  void loadGlossary();
+  void loadHistory();
+})();
+</script>
+</body>
+</html>

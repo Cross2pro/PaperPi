@@ -62,6 +62,7 @@ export interface StatusPillContribution {
 export interface ReaderActionContribution {
   id: string;
   label: string;
+  icon?: string;
   primary?: boolean;
   kind: "ask-pi" | "route" | "panel";
   promptTemplate?: string;
@@ -69,6 +70,8 @@ export interface ReaderActionContribution {
   panelId?: string;
   inputPlaceholder?: string;
   tooltip?: string;
+  /** Whether the host should attach a raster snapshot (`imageBase64`) when dispatching this action (default: true). */
+  includeImage?: boolean;
 }
 
 export interface ReaderSidePanelContribution {
@@ -99,9 +102,11 @@ export interface PreviewElementActionContribution {
     | "select-source"
     | "copy-latex"
     | "open-block"
+    | "panel"
     | "route";
   promptTemplate?: string;
   targetBlockId?: string;
+  panelId?: string;
   route?: string;
   inputPlaceholder?: string;
   tooltip?: string;
@@ -257,6 +262,63 @@ export interface MobileNavItemContribution {
   badge?: string;
 }
 
+export type ZoomIntentKind = "zoom-in" | "zoom-out" | "zoom-reset" | "zoom-scale";
+
+export type ZoomIntentSource =
+  | "wheel"
+  | "keyboard"
+  | "pinch-touch"
+  | "gesture"
+  | "iframe"
+  | "programmatic";
+
+export interface ZoomIntent {
+  kind: ZoomIntentKind;
+  source: ZoomIntentSource;
+  /** Multiplicative scale factor for continuous or stepped zoom (e.g. 1.05 or 0.95). */
+  scaleFactor?: number;
+  /** Viewport focal point X in CSS pixels, when triggered by pointer/pinch. */
+  clientX?: number;
+  /** Viewport focal point Y in CSS pixels, when triggered by pointer/pinch. */
+  clientY?: number;
+  /** Active host workspace mode at dispatch time (e.g. "read", "write", "block:vector-studio"). */
+  mode?: string;
+}
+
+/**
+ * Declarative zoom takeover contribution for slot `ui.zoom-takeovers`.
+ * Lets plugins extend or override how intercepted browser zoom gestures are mapped.
+ */
+export interface ZoomTakeoverContribution {
+  id: string;
+  label?: string;
+  /** Workspace modes where this rule applies (e.g. ["read"], ["write"], ["block:my-block"], or "*"). */
+  modes?: string[] | "*";
+  /** Optional CSS selector scoping pointer/focus hits (when omitted, matches the whole mode). */
+  selector?: string;
+  /**
+   * How to execute the zoom takeover:
+   * - `"pdf"`: route to the active PDF viewer takeover target (optionally overriding step/bounds)
+   * - `"surface"`: forward to the active plugin surface iframe via `paperpi:zoom-command`
+   * - `"css-scale"`: smoothly apply CSS `transform: scale(...)` to the matched `selector` element
+   * - `"event"`: dispatch a DOM CustomEvent (`eventName` or `"paperpi:zoom"`) with `detail: ZoomIntent`
+   * - `"block"`: explicitly swallow zoom in this scope without falling through
+   */
+  action: "pdf" | "surface" | "css-scale" | "event" | "block";
+  /** CustomEvent name when `action === "event"` (defaults to `"paperpi:zoom"`). */
+  eventName?: string;
+  /** Minimum scale bound (used by `"css-scale"` / `"pdf"`). */
+  minScale?: number;
+  /** Maximum scale bound (used by `"css-scale"` / `"pdf"`). */
+  maxScale?: number;
+  /** Step increment for discrete zoom-in / zoom-out. */
+  step?: number;
+  /** Whether keyboard zoom shortcuts (`Cmd/Ctrl +/-/0`) are handled even outside `selector`. */
+  acceptKeyboard?: boolean;
+  /** Set to false to disable this contribution without removing it. */
+  enabled?: boolean;
+}
+
 export interface PluginUIContributions {
   statusPills?: StatusPillContribution[];
   readerActions?: ReaderActionContribution[];
@@ -348,8 +410,217 @@ export type PluginRouteHandler = (
   ctx: PluginContext,
 ) => Promise<PluginRouteResponse | Response | unknown> | PluginRouteResponse | Response | unknown;
 
+export type PiHarnessApiProtocol =
+  | "openai-completions"
+  | "openai-responses"
+  | "anthropic-messages"
+  | "google-generative-ai";
+
+export interface PiCustomModelSource {
+  id?: string;
+  name?: string;
+  api: PiHarnessApiProtocol;
+  baseUrl: string;
+  modelId: string;
+  apiKey?: string;
+  headers?: Record<string, string>;
+  vision?: boolean;
+  reasoning?: boolean;
+  contextWindow?: number;
+  maxTokens?: number;
+}
+
+export interface PiModelTarget {
+  mode?: "default" | "provider" | "custom";
+  providerId?: string;
+  modelId?: string;
+  customSource?: PiCustomModelSource;
+}
+
+export interface PiImageInput {
+  /** Base64 image data or full `data:image/...;base64,...` data URL */
+  data: string;
+  mimeType?: string;
+}
+
+export interface PiHarnessProviderModelInfo {
+  id: string;
+  name: string;
+  reasoning: boolean;
+  vision: boolean;
+  contextWindow?: number;
+}
+
+export interface PiHarnessProviderInfo {
+  id: string;
+  name: string;
+  configured: boolean;
+  api?: string;
+  baseUrl?: string;
+  authSource?: string;
+  models: PiHarnessProviderModelInfo[];
+}
+
+export interface PiHarnessStatus {
+  ready: boolean;
+  activeProvider: string;
+  activeModel: string;
+  thinkingLevel: string;
+  providers: PiHarnessProviderInfo[];
+}
+
+export interface PiHarnessMessage {
+  role: "user" | "assistant";
+  content: string;
+  images?: PiImageInput[];
+}
+
+export interface PiHarnessCompleteOptions {
+  systemPrompt?: string;
+  userPrompt?: string;
+  messages?: PiHarnessMessage[];
+  images?: PiImageInput[];
+  target?: PiModelTarget;
+  providerId?: string;
+  modelId?: string;
+  modelOverride?: string;
+  maxTokens?: number;
+  temperature?: number;
+  thinkingLevel?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
+  onDelta?: (delta: string, full: string) => void;
+  signal?: AbortSignal;
+}
+
+export interface PiHarnessCompleteResult {
+  ok: boolean;
+  text?: string;
+  providerId?: string;
+  modelId?: string;
+  api?: string;
+  latencyMs?: number;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
+export interface PiHarnessAgentToolCall {
+  id: string;
+  name: string;
+  args: unknown;
+  result?: string;
+  isError?: boolean;
+  durationMs?: number;
+}
+
+export interface PiHarnessAgentOptions {
+  prompt: string;
+  systemPromptAddon?: string;
+  images?: PiImageInput[];
+  target?: PiModelTarget;
+  tools?: Array<"read" | "edit" | "write" | "grep" | "find" | "ls" | "bash">;
+  includePluginTools?: boolean;
+  skillId?: string;
+  thinkingLevel?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
+  onDelta?: (delta: string, full: string) => void;
+  onToolStart?: (ev: {
+    toolCallId: string;
+    toolName: string;
+    args: unknown;
+  }) => void;
+  onToolEnd?: (ev: {
+    toolCallId: string;
+    toolName: string;
+    isError?: boolean;
+    durationMs?: number;
+    result?: string;
+  }) => void;
+  signal?: AbortSignal;
+}
+
+export interface PiHarnessAgentResult {
+  ok: boolean;
+  text?: string;
+  toolCalls?: PiHarnessAgentToolCall[];
+  providerId?: string;
+  modelId?: string;
+  api?: string;
+  latencyMs?: number;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
+export interface PiHarnessSkillInfo {
+  id: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  scope: "write" | "read" | "both";
+  content: string;
+  filename: string;
+}
+
+export interface PiHarnessDynamicProviderConfig {
+  name: string;
+  baseUrl: string;
+  api: PiHarnessApiProtocol;
+  apiKey?: string;
+  headers?: Record<string, string>;
+  models: Array<{
+    id: string;
+    name?: string;
+    vision?: boolean;
+    reasoning?: boolean;
+    contextWindow?: number;
+    maxTokens?: number;
+  }>;
+}
+
+export interface PiHarnessClient {
+  getStatus(): Promise<PiHarnessStatus>;
+  listProviders(): Promise<PiHarnessProviderInfo[]>;
+  testConnection(target?: PiModelTarget): Promise<{
+    ok: boolean;
+    message: string;
+    providerId?: string;
+    modelId?: string;
+    latencyMs?: number;
+  }>;
+  complete(opts: PiHarnessCompleteOptions): Promise<PiHarnessCompleteResult>;
+  runAgent(opts: PiHarnessAgentOptions): Promise<PiHarnessAgentResult>;
+  registerProvider(id: string, config: PiHarnessDynamicProviderConfig): () => void;
+  listSkills(): Promise<PiHarnessSkillInfo[]>;
+  getSkill(skillId: string): Promise<PiHarnessSkillInfo | null>;
+  listSessions(): Promise<
+    Array<{
+      id: string;
+      name: string;
+      messageCount: number;
+      modified: string;
+      preview: string;
+    }>
+  >;
+  callTool(toolName: string, args?: Record<string, unknown>): Promise<unknown>;
+  runCommand(commandName: string, args?: string): Promise<unknown>;
+  getExtensions(): PiExtensionSummary[];
+}
+
+export interface RunPipeOptions {
+  /** When true, rethrow pipe handler errors (or depth breaches) so security/guard pipes fail closed. */
+  failFast?: boolean;
+}
+
+export interface PipeRegisterOptions {
+  /** Execution priority (ascending; lower runs first). Defaults to 100. */
+  priority?: number;
+}
+
+export interface ProvideServiceOptions {
+  /** Allow replacing an existing service registered by a different plugin. */
+  override?: boolean;
+}
+
 export interface PluginContext {
   readonly workspaceRoot: string;
+  readonly pi: PiHarnessClient;
   readFile(relPath: string): Promise<string>;
   readBinary(relPath: string): Promise<Uint8Array>;
   writeFile(
@@ -369,10 +640,12 @@ export interface PluginContext {
   runPipe<K extends BuiltinPipeHookName>(
     hook: K,
     initialPayload: PaperPiEventMap[K],
+    options?: RunPipeOptions,
   ): Promise<PaperPiEventMap[K]>;
   runPipe<T = unknown>(
     hook: `${string}:${string}`,
     initialPayload: T,
+    options?: RunPipeOptions,
   ): Promise<T>;
   getService<T = unknown>(serviceId: string): T | null;
   hasService(serviceId: string): boolean;
@@ -389,16 +662,25 @@ export interface PluginContext {
   runPiCommand(commandName: string, args?: string): Promise<unknown>;
   /** List all loaded Pi extensions (Level 0 subset + Level 1 upgraded extensions). */
   getPiExtensions(): PiExtensionSummary[];
-  /** Stream a lightweight LLM completion using PaperPi's configured pi-ai provider. */
+  /** Stream a lightweight LLM completion using PaperPi's configured pi-ai provider or custom source. */
   streamPiCompletion(opts: {
     systemPrompt: string;
     userPrompt: string;
     modelOverride?: string;
+    providerId?: string;
+    customSource?: PiCustomModelSource;
+    images?: PiImageInput[];
+    maxTokens?: number;
+    temperature?: number;
     onDelta?: (delta: string, full: string) => void;
     signal?: AbortSignal;
   }): Promise<{
     ok: boolean;
     text?: string;
+    providerId?: string;
+    modelId?: string;
+    api?: string;
+    latencyMs?: number;
     errorCode?: string;
     errorMessage?: string;
   }>;
@@ -422,6 +704,7 @@ export interface PaperPiPluginAPI {
       payload: PaperPiEventMap[K],
       ctx: PluginContext,
     ) => Promise<PaperPiEventMap[K] | void> | PaperPiEventMap[K] | void,
+    options?: PipeRegisterOptions,
   ): () => void;
   pipe<T = unknown>(
     hook: `${string}:${string}`,
@@ -429,13 +712,18 @@ export interface PaperPiPluginAPI {
       payload: T,
       ctx: PluginContext,
     ) => Promise<T | void> | T | void,
+    options?: PipeRegisterOptions,
   ): () => void;
   defineSlot(slotId: string, opts?: { description?: string }): void;
   contribute<T = Record<string, unknown>>(
     slotId: string,
     item: { id: string; priority?: number; data: T },
   ): () => void;
-  provideService<T = unknown>(serviceId: string, impl: T): () => void;
+  provideService<T = unknown>(
+    serviceId: string,
+    impl: T,
+    options?: ProvideServiceOptions,
+  ): () => void;
   registerUI(contributions: PluginUIContributions): void;
   /** Mount a static frontend directory under `/api/p/<pluginId>/ui/*` for LEGO-block surfaces. */
   registerView(opts: { dir: string; entry?: string; mountPath?: string }): void;
@@ -489,6 +777,149 @@ export function definePaperPiSurface(
   return spec;
 }
 
+const MAX_I18N_PATTERN_LENGTH = 200;
+const MAX_I18N_PATTERNS_PER_SOURCE = 200;
+
+/**
+ * Validates that a plugin-contributed i18n regex pattern is syntactically valid,
+ * bounded in length, free of backreferences, and free of nested/stacked quantifiers
+ * that can trigger catastrophic backtracking (ReDoS).
+ */
+export function isSafeI18nPattern(pattern: string): boolean {
+  if (typeof pattern !== "string" || !pattern || pattern.length > MAX_I18N_PATTERN_LENGTH) {
+    return false;
+  }
+
+  let inCharClass = false;
+  let escaped = false;
+  let lastTokenWasQuantifier = false;
+  let justClosedQuantifiedGroup = false;
+  const groupStack: Array<{ hasQuantifier: boolean }> = [{ hasQuantifier: false }];
+
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i];
+
+    if (escaped) {
+      if (!inCharClass && ch >= "1" && ch <= "9") {
+        return false; // backreference
+      }
+      escaped = false;
+      lastTokenWasQuantifier = false;
+      justClosedQuantifiedGroup = false;
+      continue;
+    }
+
+    if (ch === "\\") {
+      escaped = true;
+      continue;
+    }
+
+    if (inCharClass) {
+      if (ch === "]") {
+        inCharClass = false;
+        lastTokenWasQuantifier = false;
+        justClosedQuantifiedGroup = false;
+      }
+      continue;
+    }
+
+    if (ch === "[") {
+      inCharClass = true;
+      lastTokenWasQuantifier = false;
+      justClosedQuantifiedGroup = false;
+      continue;
+    }
+
+    if (ch === "(") {
+      groupStack.push({ hasQuantifier: false });
+      lastTokenWasQuantifier = false;
+      justClosedQuantifiedGroup = false;
+      continue;
+    }
+
+    if (ch === ")") {
+      if (groupStack.length <= 1) return false;
+      const closed = groupStack.pop()!;
+      if (closed.hasQuantifier) {
+        groupStack[groupStack.length - 1].hasQuantifier = true;
+      }
+      lastTokenWasQuantifier = false;
+      justClosedQuantifiedGroup = closed.hasQuantifier;
+      continue;
+    }
+
+    if (ch === "+" || ch === "*" || ch === "?") {
+      if (ch === "?" && lastTokenWasQuantifier) {
+        lastTokenWasQuantifier = false;
+        justClosedQuantifiedGroup = false;
+        continue;
+      }
+      if (lastTokenWasQuantifier) return false;
+      if (justClosedQuantifiedGroup && ch !== "?") return false;
+      if (ch !== "?") {
+        groupStack[groupStack.length - 1].hasQuantifier = true;
+      }
+      lastTokenWasQuantifier = true;
+      justClosedQuantifiedGroup = false;
+      continue;
+    }
+
+    if (ch === "{") {
+      const braceMatch = /^\{(\d+)(?:,(\d*))?\}/.exec(pattern.slice(i));
+      if (braceMatch) {
+        if (lastTokenWasQuantifier || justClosedQuantifiedGroup) {
+          return false;
+        }
+        const min = Number(braceMatch[1]);
+        const maxStr = braceMatch[2];
+        const hasUpperVariation = maxStr === "" || (maxStr !== undefined && Number(maxStr) > min);
+        if (hasUpperVariation || min > 1) {
+          groupStack[groupStack.length - 1].hasQuantifier = true;
+        }
+        lastTokenWasQuantifier = true;
+        justClosedQuantifiedGroup = false;
+        i += braceMatch[0].length - 1;
+        continue;
+      }
+    }
+
+    lastTokenWasQuantifier = false;
+    justClosedQuantifiedGroup = false;
+  }
+
+  if (escaped || inCharClass || groupStack.length !== 1) {
+    return false;
+  }
+
+  try {
+    new RegExp(pattern);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function filterSafePatterns(
+  sourceId: string,
+  items: LocalePatternOverride[] | undefined,
+): LocalePatternOverride[] {
+  if (!items || items.length === 0) return [];
+  const safe: LocalePatternOverride[] = [];
+  for (const item of items.slice(0, MAX_I18N_PATTERNS_PER_SOURCE)) {
+    if (!item || typeof item.pattern !== "string" || typeof item.replace !== "string") {
+      continue;
+    }
+    if (!isSafeI18nPattern(item.pattern)) {
+      console.warn(
+        `[paperpi:i18n] Dropped unsafe or invalid patternOverride from "${sourceId}": ${item.pattern.slice(0, 80)}`,
+      );
+      continue;
+    }
+    safe.push(item);
+  }
+  return safe;
+}
+
 /**
  * Composes an active primary locale pack with matching per-plugin/sidecar `i18n` fragments.
  * Priority order (lowest to highest override precedence):
@@ -507,7 +938,7 @@ export function composeLocalePack(
       ...primary,
       messages: { ...primary.messages },
       textOverrides: { ...(primary.textOverrides || {}) },
-      patternOverrides: [...(primary.patternOverrides || [])],
+      patternOverrides: filterSafePatterns("primary", primary.patternOverrides),
     };
   }
 
@@ -537,11 +968,16 @@ export function composeLocalePack(
   const patternOverrides: LocalePatternOverride[] = [];
   for (let i = matching.length - 1; i >= 0; i--) {
     if (matching[i].fragment.patternOverrides) {
-      patternOverrides.push(...matching[i].fragment.patternOverrides!);
+      patternOverrides.push(
+        ...filterSafePatterns(
+          matching[i].pluginId,
+          matching[i].fragment.patternOverrides,
+        ),
+      );
     }
   }
   if (primary.patternOverrides) {
-    patternOverrides.push(...primary.patternOverrides);
+    patternOverrides.push(...filterSafePatterns("primary", primary.patternOverrides));
   }
 
   return {
@@ -982,3 +1418,4 @@ export interface RemoteAuthorizePayload {
 }
 
 export * from "./latex-semantics.ts";
+export * from "./http-file.ts";

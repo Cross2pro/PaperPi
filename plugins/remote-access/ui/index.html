@@ -2,9 +2,12 @@
 <html lang="en" data-i18n-title="PaperPi · Remote Web Access">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no" />
   <title>PaperPi · Remote Web Access</title>
   <script src="/api/surface-i18n.js"></script>
+  <script src="/api/surface-theme.js"></script>
+  <script src="/api/surface-zoom.js"></script>
+  <script src="/api/surface-events.js"></script>
   <style>
     :root {
       --bg-chrome: #F9F8F6;
@@ -52,7 +55,7 @@
     }
     .toolbar {
       min-height: 46px;
-      background: #FFFFFF;
+      background: var(--bg-card);
       border-bottom: 1px solid var(--border);
       padding: 6px 16px;
       display: flex;
@@ -123,7 +126,7 @@
       padding: 6px 12px;
       border-radius: 6px;
       border: 1px solid var(--border);
-      background: #FFFFFF;
+      background: var(--bg-card);
       color: var(--ink);
       font-size: 12px;
       font-weight: 500;
@@ -159,7 +162,7 @@
       border-radius: 6px;
       padding: 5px 9px;
       font-size: 12px;
-      background: #FFFFFF;
+      background: var(--bg-card);
       color: var(--ink);
       outline: none;
     }
@@ -202,7 +205,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      background: #FCFBF9;
+      background: var(--bg-subtle);
     }
     .card-title {
       font-size: 13px;
@@ -359,7 +362,7 @@
     .qr-panel {
       border: 1px solid var(--border);
       border-radius: 8px;
-      background: #FFFFFF;
+      background: var(--bg-card);
       padding: 10px;
       display: flex;
       flex-direction: column;
@@ -1431,12 +1434,20 @@
       }
 
       void fetchStatus();
+      if (window.PaperPiEvents) {
+        window.PaperPiEvents.subscribe(function (evt) {
+          if (evt && evt.type === "remote-access:status" && evt.payload) {
+            state.data = evt.payload;
+            render();
+          }
+        });
+      }
+      document.addEventListener("visibilitychange", function () {
+        if (!document.hidden) void fetchStatus();
+      });
       setInterval(function () {
         if (!document.hidden) render();
       }, 1000);
-      setInterval(function () {
-        if (!document.hidden) void fetchStatus();
-      }, 5000);
     })();
   </script>
 </body>

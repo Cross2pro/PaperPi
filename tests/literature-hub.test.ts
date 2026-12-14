@@ -298,4 +298,119 @@ describe("Literature Hub store & BibTeX sync", () => {
       await kernel.shutdown();
     }
   });
+
+  it("allows multiple independent annotations on the exact same segment (store & HTTP)", async () => {
+    process.env.PAPERPI_STATE_DIR = await fsp.mkdtemp(
+      path.join(os.tmpdir(), "paperpi-lit-multi-state-"),
+    );
+    tempDirs.push(process.env.PAPERPI_STATE_DIR);
+    process.env.PI_CODING_AGENT_DIR = await fsp.mkdtemp(
+      path.join(os.tmpdir(), "paperpi-lit-multi-agent-"),
+    );
+    tempDirs.push(process.env.PI_CODING_AGENT_DIR);
+    const ws = await fsp.mkdtemp(path.join(os.tmpdir(), "paperpi-lit-multi-"));
+    tempDirs.push(ws);
+    await fsp.mkdir(path.join(ws, "library"), { recursive: true });
+    await fsp.writeFile(path.join(ws, "main.tex"), "\\documentclass{article}\n", "utf8");
+    await fsp.writeFile(path.join(ws, "library", "paper1.pdf"), "%PDF-1.4\n", "utf8");
+
+    const sharedSegment = {
+      page: 1,
+      kind: "paragraph" as const,
+      rects: [{ x: 72, y: 140, width: 240, height: 52 }],
+      text: "We introduce a sparse routing layer with linear complexity.",
+      anchorLabel: "¶3",
+    };
+
+    const s1 = await createPaperAnnotation(ws, "paper1", {
+      ...sharedSegment,
+      note: "First comment: verify empirical throughput.",
+      color: "amber",
+      tag: "comment",
+    });
+    const s2 = await createPaperAnnotation(ws, "paper1", {
+      ...sharedSegment,
+      note: "Second comment: check edge case when k = 1.",
+      color: "blue",
+      tag: "question",
+    });
+
+    assert.notEqual(s1.id, s2.id);
+    const listAfterStore = await listPaperAnnotations(ws, "paper1");
+    assert.equal(listAfterStore.length, 2);
+
+    const kernel = await createPaperPiApp({
+      repoRoot: path.resolve(import.meta.dirname, ".."),
+      workspaceRoot: ws,
+      watch: false,
+    });
+
+    try {
+      const s3Res = await kernel.app.request(
+        "/api/p/literature-hub/papers/paper1/annotations",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...sharedSegment,
+            note: "Third comment via HTTP: compare with FlashAttention.",
+            color: "rose",
+            tag: "critique",
+          }),
+        },
+      );
+      assert.equal(s3Res.status, 201);
+      const { annotation: s3 } = (await s3Res.json()) as {
+        annotation: { id: string; note?: string; color?: string };
+      };
+
+      const patchS2 = await kernel.app.request(
+        `/api/p/literature-hub/papers/paper1/annotations/${s2.id}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ resolved: true }),
+        },
+      );
+      assert.equal(patchS2.status, 200);
+
+      const replyS3 = await kernel.app.request(
+        `/api/p/literature-hub/papers/paper1/annotations/${s3.id}/replies`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ body: "Checked Table 2 baseline." }),
+        },
+      );
+      assert.equal(replyS3.status, 201);
+
+      const delS1 = await kernel.app.request(
+        `/api/p/literature-hub/papers/paper1/annotations/${s1.id}`,
+        { method: "DELETE" },
+      );
+      assert.equal(delS1.status, 200);
+
+      const remainingRes = await kernel.app.request(
+        "/api/p/literature-hub/papers/paper1/annotations",
+      );
+      const remainingBody = (await remainingRes.json()) as {
+        annotations: Array<{
+          id: string;
+          resolved?: boolean;
+          replies?: Array<{ body: string }>;
+          note?: string;
+        }>;
+      };
+      assert.equal(remainingBody.annotations.length, 2);
+      const gotS2 = remainingBody.annotations.find((a) => a.id === s2.id)!;
+      const gotS3 = remainingBody.annotations.find((a) => a.id === s3.id)!;
+      assert.equal(gotS2.resolved, true);
+      assert.equal(gotS2.replies?.length, 0);
+      assert.equal(gotS3.resolved, false);
+      assert.equal(gotS3.replies?.length, 1);
+      assert.equal(gotS3.replies?.[0].body, "Checked Table 2 baseline.");
+    } finally {
+      await kernel.shutdown();
+    }
+  });
 });

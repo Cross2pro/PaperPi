@@ -8,3 +8,6 @@ sample-paper/.paperpi/sessions/
 sample-paper/.paperpi/annotations.json
 sample-paper/library/*.pdf
 .paperpi/
+src-tauri/target/
+src-tauri/resources/paperpi-runtime/*
+!src-tauri/resources/paperpi-runtime/.gitkeep

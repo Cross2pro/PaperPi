@@ -1079,7 +1079,6 @@ export const paperpi = definePaperPiSurface({
     "tectonic-compiler",
     "quick-notes",
     "literature-hub",
-    "citation-guard",
   ],
   block: {
     id: "history",
@@ -1110,8 +1109,11 @@ export const paperpi = definePaperPiSurface({
     let settings = parseSettings(ctx.getPluginSettings());
 
     const resolveMainFileSetting = () => {
-      // Read safely without coupling to compiler internals
-      return "main.tex";
+      const compiler = ctx.getService<{
+        getSettings?: () => { mainFile?: string };
+      }>("compiler.service");
+      const configured = compiler?.getSettings?.()?.mainFile?.trim();
+      return configured || "main.tex";
     };
 
     const manuscriptHandler = createManuscriptParticipant(() => ({
@@ -1138,26 +1140,41 @@ export const paperpi = definePaperPiSurface({
       },
     });
 
-    api.contribute("compiler.post-build-actions", {
-      id: "compiler-save-checkpoint",
-      priority: 40,
+    api.contribute("team.permissions", {
+      id: "version-snapshot",
+      priority: 50,
       data: {
-        label: "Save Checkpoint",
-        route: "/api/p/version-hub/quick-checkpoint",
-        tooltip: "Save the current compiled manuscript state as a checkpoint",
+        id: "version.snapshot",
+        label: "Create & tag version snapshots",
+        group: "History",
+        defaultRoles: ["owner", "editor"],
+        routes: [
+          { method: "POST", pattern: "/api/p/version-hub/snapshots" },
+          { method: "POST", pattern: "/api/p/version-hub/quick-checkpoint" },
+          { method: "PATCH", pattern: "/api/p/version-hub/snapshots/:id" },
+          { method: "POST", pattern: "/api/p/version-hub/snapshots/:id/tag" },
+          { method: "DELETE", pattern: "/api/p/version-hub/snapshots/:id/tag/:tag" },
+        ],
+      },
+    });
+
+    api.contribute("team.permissions", {
+      id: "version-restore",
+      priority: 51,
+      data: {
+        id: "version.restore",
+        label: "Restore or prune version history",
+        group: "History",
+        defaultRoles: ["owner", "editor"],
+        routes: [
+          { method: "POST", pattern: "/api/p/version-hub/snapshots/:id/restore" },
+          { method: "POST", pattern: "/api/p/version-hub/snapshots/:id/recover-item" },
+          { method: "POST", pattern: "/api/p/version-hub/prune" },
+        ],
       },
     });
 
     api.registerUI({
-      statusPills: [
-        {
-          id: "version-hub-pill",
-          label: "History",
-          tone: "neutral",
-          clientAction: "open-block:history",
-          tooltip: "Open Version History timeline",
-        },
-      ],
       settingsSchema: {
         title: "Version History Settings",
         description:

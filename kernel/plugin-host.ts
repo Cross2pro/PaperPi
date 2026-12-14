@@ -13,6 +13,7 @@ import {
 import {
   composeLocalePack,
   composeThemeState,
+  serveFileResponse,
   type EditorActionContribution,
   type LocaleFragment,
   type LocaleFragmentContribution,
@@ -22,7 +23,17 @@ import {
   type PaperPiPluginAPI,
   type PaperPiSurfaceSpec,
   type PiExtensionSummary,
+  type PiHarnessAgentOptions,
+  type PiHarnessAgentResult,
+  type PiHarnessClient,
+  type PiHarnessCompleteOptions,
+  type PiHarnessCompleteResult,
+  type PiHarnessDynamicProviderConfig,
+  type PiHarnessSkillInfo,
+  type PiHarnessStatus,
+  type PiModelTarget,
   type PipeHookName,
+  type PipeRegisterOptions,
   type PluginCommandDef,
   type PluginContext,
   type PluginManifest,
@@ -30,8 +41,10 @@ import {
   type PluginSettingsSchema,
   type PluginToolDef,
   type PluginUIContributions,
+  type ProvideServiceOptions,
   type ReaderActionContribution,
   type ResolvedThemeState,
+  type RunPipeOptions,
   type SlotContribution,
   type SlotDefinition,
   type StatusPillContribution,
@@ -43,7 +56,7 @@ import {
 import type { ConfigStore } from "./config.ts";
 import type { EventBus } from "./event-bus.ts";
 import { PiExtensionBridge, type LoadedPiExtensionRecord } from "./pi-bridge.ts";
-import type { WorkspaceService } from "./workspace.ts";
+import { resolveWorkspacePath, type WorkspaceService } from "./workspace.ts";
 
 export type PluginKind =
   | "pi-extension"
@@ -52,6 +65,31 @@ export type PluginKind =
   | "paperpi-plugin";
 
 export type StreamCompletionFn = PluginContext["streamPiCompletion"];
+
+export interface PiHarnessRuntimeBridge {
+  getStatus(): Promise<PiHarnessStatus>;
+  testConnection(target?: PiModelTarget): Promise<{
+    ok: boolean;
+    message: string;
+    providerId?: string;
+    modelId?: string;
+    latencyMs?: number;
+  }>;
+  complete(opts: PiHarnessCompleteOptions): Promise<PiHarnessCompleteResult>;
+  runAgent(opts: PiHarnessAgentOptions): Promise<PiHarnessAgentResult>;
+  listSkills(): Promise<PiHarnessSkillInfo[]>;
+  getSkill(skillId: string): Promise<PiHarnessSkillInfo | null>;
+  listSessions(): Promise<
+    Array<{
+      id: string;
+      name: string;
+      messageCount: number;
+      modified: string;
+      preview: string;
+    }>
+  >;
+  onProvidersChanged?: () => void;
+}
 
 interface RegisteredRoute {
   pluginId: string;
@@ -164,16 +202,36 @@ function normalizeStringList(val: string | string[] | undefined): string[] {
   return out;
 }
 
+function isWithinDir(target: string, base: string): boolean {
+  const resolvedTarget = path.resolve(target);
+  const resolvedBase = path.resolve(base);
+  return (
+    resolvedTarget === resolvedBase ||
+    resolvedTarget.startsWith(resolvedBase + path.sep)
+  );
+}
+
 function sortPluginActivationOrder(
   entries: DiscoveredPluginEntry[],
 ): DiscoveredPluginEntry[] {
-  const byId = new Map(entries.map((e) => [e.id, e]));
+  const sortedEntries = [...entries].sort((a, b) => a.id.localeCompare(b.id));
+  const byId = new Map(sortedEntries.map((e) => [e.id, e]));
   const visited = new Set<string>();
   const visiting = new Set<string>();
+  const warnedCycles = new Set<string>();
   const ordered: DiscoveredPluginEntry[] = [];
 
   const visit = (entry: DiscoveredPluginEntry) => {
-    if (visited.has(entry.id) || visiting.has(entry.id)) return;
+    if (visited.has(entry.id)) return;
+    if (visiting.has(entry.id)) {
+      if (!warnedCycles.has(entry.id)) {
+        warnedCycles.add(entry.id);
+        console.warn(
+          `[plugin-host] Dependency cycle detected involving "${entry.id}"; breaking cycle deterministically.`,
+        );
+      }
+      return;
+    }
     visiting.add(entry.id);
     for (const depId of [...entry.requires, ...entry.enhancesTargets]) {
       const dep = byId.get(depId);
@@ -184,10 +242,47 @@ function sortPluginActivationOrder(
     ordered.push(entry);
   };
 
-  for (const entry of entries) {
+  for (const entry of sortedEntries) {
     visit(entry);
   }
   return ordered;
+}
+
+function findRequiresCycleMessages(
+  entries: DiscoveredPluginEntry[],
+): Map<string, string> {
+  const sorted = [...entries].sort((a, b) => a.id.localeCompare(b.id));
+  const byId = new Map(sorted.map((e) => [e.id, e]));
+  const visited = new Set<string>();
+  const stack: string[] = [];
+  const messages = new Map<string, string>();
+
+  const dfs = (entry: DiscoveredPluginEntry) => {
+    if (visited.has(entry.id)) return;
+    const stackIdx = stack.indexOf(entry.id);
+    if (stackIdx !== -1) {
+      const cycle = [...stack.slice(stackIdx), entry.id];
+      const msg = `Dependency cycle in requires: ${cycle.join(" -> ")}`;
+      for (const memberId of cycle) {
+        if (!messages.has(memberId)) {
+          messages.set(memberId, msg);
+        }
+      }
+      return;
+    }
+    stack.push(entry.id);
+    for (const depId of entry.requires) {
+      const dep = byId.get(depId);
+      if (dep) dfs(dep);
+    }
+    stack.pop();
+    visited.add(entry.id);
+  };
+
+  for (const entry of sorted) {
+    dfs(entry);
+  }
+  return messages;
 }
 
 const VIEW_MIME: Record<string, string> = {
@@ -256,12 +351,17 @@ export class PluginHost {
   private pushClientEvent: (type: string, payload: unknown) => void;
   private piBridge = new PiExtensionBridge();
   private streamCompletionImpl: StreamCompletionFn | null = null;
+  private piHarnessBridge: PiHarnessRuntimeBridge | null = null;
 
   private discovered = new Map<string, DiscoveredPluginEntry>();
   private active = new Map<string, ActivePluginState>();
   private runtimeErrors = new Map<string, string>();
   private waitingOn = new Map<string, string[]>();
   private services = new Map<string, { pluginId: string; impl: unknown }>();
+  private dynamicProviders = new Map<
+    string,
+    { pluginId: string; name: string; config: ProviderConfig }
+  >();
 
   constructor(opts: {
     repoRoot: string;
@@ -279,6 +379,66 @@ export class PluginHost {
 
   setStreamCompletion(fn: StreamCompletionFn): void {
     this.streamCompletionImpl = fn;
+  }
+
+  setPiHarnessBridge(bridge: PiHarnessRuntimeBridge): void {
+    this.piHarnessBridge = bridge;
+  }
+
+  private registerDynamicProvider(
+    pluginId: string,
+    providerId: string,
+    cfg: PiHarnessDynamicProviderConfig,
+  ): () => void {
+    const cleanId = providerId.trim();
+    if (!cleanId) {
+      throw new Error("Dynamic provider id must not be empty.");
+    }
+    const cleanBaseUrl = cfg.baseUrl.trim().replace(/\/+$/, "");
+    const rawKey = cfg.apiKey?.trim() || "paperpi-local-no-key";
+    const escapedKey = rawKey.replace(/\$/g, "$$$$").replace(/^!/, "$!");
+    const providerConfig: ProviderConfig = {
+      name: cfg.name?.trim() || cleanId,
+      baseUrl: cleanBaseUrl,
+      api: cfg.api,
+      apiKey: escapedKey,
+      ...(cfg.headers && Object.keys(cfg.headers).length > 0
+        ? { headers: cfg.headers }
+        : {}),
+      models: (cfg.models || []).map((m) => ({
+        id: m.id.trim(),
+        name: m.name?.trim() || m.id.trim(),
+        api: cfg.api,
+        baseUrl: cleanBaseUrl,
+        reasoning: Boolean(m.reasoning),
+        input: m.vision === false ? ["text"] : ["text", "image"],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: m.contextWindow ?? 128_000,
+        maxTokens: m.maxTokens ?? 16_384,
+      })),
+    };
+    const entry = { pluginId, name: cleanId, config: providerConfig };
+    this.dynamicProviders.set(cleanId, entry);
+    this.piHarnessBridge?.onProvidersChanged?.();
+    return () => {
+      if (this.dynamicProviders.get(cleanId) === entry) {
+        this.dynamicProviders.delete(cleanId);
+        this.piHarnessBridge?.onProvidersChanged?.();
+      }
+    };
+  }
+
+  private removeDynamicProvidersForPlugin(pluginId: string): void {
+    let removed = false;
+    for (const [key, entry] of [...this.dynamicProviders.entries()]) {
+      if (entry.pluginId === pluginId) {
+        this.dynamicProviders.delete(key);
+        removed = true;
+      }
+    }
+    if (removed) {
+      this.piHarnessBridge?.onProvidersChanged?.();
+    }
   }
 
   private createJitiLoader() {
@@ -400,6 +560,14 @@ export class PluginHost {
           id = legacyPlugin!.manifest.id;
         }
 
+        const existing = this.discovered.get(id);
+        if (existing?.builtin && !candidate.builtin) {
+          console.warn(
+            `[plugin-host] Blocked non-builtin plugin at "${candidate.sourcePath}" from shadowing built-in plugin "${id}".`,
+          );
+          continue;
+        }
+
         this.discovered.set(id, {
           id,
           sourcePath: candidate.sourcePath,
@@ -413,6 +581,13 @@ export class PluginHost {
           legacyPlugin,
         });
       } catch (err) {
+        const existing = this.discovered.get(fallbackId);
+        if (existing?.builtin && !candidate.builtin) {
+          console.warn(
+            `[plugin-host] Blocked non-builtin plugin at "${candidate.sourcePath}" from shadowing built-in plugin "${fallbackId}".`,
+          );
+          continue;
+        }
         const msg = err instanceof Error ? err.message : String(err);
         this.discovered.set(fallbackId, {
           id: fallbackId,
@@ -428,9 +603,19 @@ export class PluginHost {
     }
 
     const orderedEntries = sortPluginActivationOrder([...this.discovered.values()]);
+    const reqCycles = findRequiresCycleMessages(orderedEntries);
     for (const entry of orderedEntries) {
       if (entry.loadError || !this.config.isPluginEnabled(entry.id)) continue;
       const missingReq = entry.requires.filter((dep) => !this.active.has(dep));
+      if (reqCycles.has(entry.id)) {
+        const cycleMsg = reqCycles.get(entry.id)!;
+        this.runtimeErrors.set(entry.id, cycleMsg);
+        if (missingReq.length > 0) {
+          this.waitingOn.set(entry.id, missingReq);
+        }
+        console.error(`[plugin-host] "${entry.id}": ${cycleMsg}`);
+        continue;
+      }
       if (missingReq.length > 0) {
         this.waitingOn.set(entry.id, missingReq);
         continue;
@@ -446,8 +631,67 @@ export class PluginHost {
   }
 
   private createContext(pluginId: string): PluginContext {
+    const requireHarnessBridge = (): PiHarnessRuntimeBridge => {
+      if (!this.piHarnessBridge) {
+        throw new Error("Pi harness runtime is not initialized.");
+      }
+      return this.piHarnessBridge;
+    };
+
+    const pi: PiHarnessClient = {
+      getStatus: () => requireHarnessBridge().getStatus(),
+      listProviders: async () => (await requireHarnessBridge().getStatus()).providers,
+      testConnection: (target) => requireHarnessBridge().testConnection(target),
+      complete: async (opts) => {
+        if (this.piHarnessBridge) {
+          return this.piHarnessBridge.complete(opts);
+        }
+        if (this.streamCompletionImpl) {
+          return this.streamCompletionImpl({
+            systemPrompt: opts.systemPrompt || "",
+            userPrompt: opts.userPrompt || "",
+            modelOverride: opts.modelId || opts.modelOverride || opts.target?.modelId,
+            providerId: opts.providerId || opts.target?.providerId,
+            customSource: opts.target?.customSource,
+            images: opts.images,
+            maxTokens: opts.maxTokens,
+            temperature: opts.temperature,
+            onDelta: opts.onDelta,
+            signal: opts.signal,
+          });
+        }
+        return {
+          ok: false,
+          errorCode: "NO_RUNTIME",
+          errorMessage: "Pi harness runtime is not initialized.",
+        };
+      },
+      runAgent: async (opts) => {
+        if (!this.piHarnessBridge) {
+          return {
+            ok: false,
+            errorCode: "NO_RUNTIME",
+            errorMessage: "Pi harness runtime is not initialized.",
+          };
+        }
+        return this.piHarnessBridge.runAgent(opts);
+      },
+      registerProvider: (id, config) =>
+        this.registerDynamicProvider(pluginId, id, config),
+      listSkills: () =>
+        this.piHarnessBridge ? this.piHarnessBridge.listSkills() : Promise.resolve([]),
+      getSkill: (skillId) =>
+        this.piHarnessBridge ? this.piHarnessBridge.getSkill(skillId) : Promise.resolve(null),
+      listSessions: () =>
+        this.piHarnessBridge ? this.piHarnessBridge.listSessions() : Promise.resolve([]),
+      callTool: (toolName, args = {}) => this.invokePiTool(toolName, args),
+      runCommand: (commandName, args = "") => this.runCommand(commandName, args),
+      getExtensions: () => this.getPiExtensionSummaries(),
+    };
+
     return {
       workspaceRoot: this.workspace.getRoot() || "",
+      pi,
       readFile: (rel) => this.workspace.readFile(rel),
       readBinary: (rel) => this.workspace.readBinary(rel),
       writeFile: (rel, content, options) =>
@@ -457,17 +701,18 @@ export class PluginHost {
       resolveWorkspacePath: (rel) => {
         const root = this.workspace.getRoot();
         if (!root) throw new Error("No workspace folder is open.");
-        return path.resolve(root, rel.replace(/^\/+/, ""));
+        return resolveWorkspacePath(root, rel);
       },
       getPluginSettings: <T extends Record<string, unknown> = Record<string, unknown>>() =>
         this.config.getPluginSettings(pluginId) as T,
       setPluginSettings: async (patch) =>
         this.config.setPluginSettings(pluginId, patch),
       emitEvent: (event, payload) => this.eventBus.emit(event, payload),
-      runPipe: ((hook: PipeHookName, initialPayload: unknown) =>
+      runPipe: ((hook: PipeHookName, initialPayload: unknown, options?: RunPipeOptions) =>
         this.eventBus.runPipe(
           hook as never,
           initialPayload as never,
+          options,
         )) as PluginContext["runPipe"],
       getService: <T = unknown>(serviceId: string): T | null =>
         (this.services.get(serviceId)?.impl as T) ?? null,
@@ -492,16 +737,24 @@ export class PluginHost {
       runPiCommand: (commandName, args = "") =>
         this.runCommand(commandName, args),
       getPiExtensions: () => this.getPiExtensionSummaries(),
-      streamPiCompletion: async (opts) => {
-        if (!this.streamCompletionImpl) {
-          return {
-            ok: false,
-            errorCode: "NO_RUNTIME",
-            errorMessage: "Pi completion runtime is not initialized.",
-          };
-        }
-        return this.streamCompletionImpl(opts);
-      },
+      streamPiCompletion: async (opts) => pi.complete({
+        systemPrompt: opts.systemPrompt,
+        userPrompt: opts.userPrompt,
+        images: opts.images,
+        maxTokens: opts.maxTokens,
+        temperature: opts.temperature,
+        onDelta: opts.onDelta,
+        signal: opts.signal,
+        target: opts.customSource
+          ? { mode: "custom", customSource: opts.customSource }
+          : opts.providerId || opts.modelOverride
+            ? {
+                mode: opts.providerId ? "provider" : "default",
+                providerId: opts.providerId,
+                modelId: opts.modelOverride,
+              }
+            : undefined,
+      }),
     };
   }
 
@@ -589,14 +842,28 @@ export class PluginHost {
       pipe: ((
         hook: PipeHookName,
         handler: (payload: unknown, ctx: PluginContext) => unknown,
+        options?: PipeRegisterOptions,
       ) => {
         state.hooks.push(`pipe:${String(hook)}`);
-        const unsub = this.eventBus.pipe(hook as never, ((payload: unknown) =>
-          handler(payload, ctx)) as never);
+        const unsub = this.eventBus.pipe(
+          hook as never,
+          ((payload: unknown) => handler(payload, ctx)) as never,
+          options,
+        );
         state.unsubscribers.push(unsub);
         return unsub;
       }) as PaperPiPluginAPI["pipe"],
       defineSlot: (slotId, opts) => {
+        for (const other of this.active.values()) {
+          if (
+            other.manifest.id !== id &&
+            other.slotsDefined.some((s) => s.id === slotId)
+          ) {
+            console.warn(
+              `[plugin-host] Slot "${slotId}" defined by "${id}" is already defined by "${other.manifest.id}".`,
+            );
+          }
+        }
         if (!state.slotsDefined.some((s) => s.id === slotId)) {
           state.slotsDefined.push({
             id: slotId,
@@ -621,7 +888,16 @@ export class PluginHost {
         state.unsubscribers.push(unsub);
         return unsub;
       },
-      provideService: (serviceId, impl) => {
+      provideService: (serviceId, impl, opts) => {
+        const existing = this.services.get(serviceId);
+        if (existing && existing.pluginId !== id && !opts?.override) {
+          console.warn(
+            `[plugin-host] Rejected service collision: "${id}" attempted to overwrite service "${serviceId}" owned by "${existing.pluginId}".`,
+          );
+          throw new Error(
+            `Service "${serviceId}" is already provided by plugin "${existing.pluginId}".`,
+          );
+        }
         this.services.set(serviceId, { pluginId: id, impl });
         if (!state.servicesProvided.includes(serviceId)) {
           state.servicesProvided.push(serviceId);
@@ -704,14 +980,14 @@ export class PluginHost {
         const entryFile = (opts.entry || "index.html").replace(/^\/+/, "");
         const mountPath = (opts.mountPath || "/ui").replace(/\/+$/, "");
         if (
-          !viewDir.startsWith(this.repoRoot) &&
-          !(ws && viewDir.startsWith(ws))
+          !isWithinDir(viewDir, this.repoRoot) &&
+          !(ws && isWithinDir(viewDir, ws))
         ) {
           throw new Error(`View directory outside permitted roots: ${viewDir}`);
         }
         registeredViewEntry = `/api/p/${id}${mountPath}/${entryFile}`;
 
-        const serveStatic = async (subRel: string) => {
+        const serveStatic = async (subRel: string, rawRequest?: Request) => {
           const clean = (subRel || entryFile).replace(/^\/+/, "") || entryFile;
           const abs = path.resolve(viewDir, clean);
           if (!abs.startsWith(viewDir + path.sep) && abs !== path.join(viewDir, entryFile)) {
@@ -721,19 +997,16 @@ export class PluginHost {
             return Response.json({ error: "View asset not found" }, { status: 404 });
           }
           const ext = path.extname(abs).toLowerCase();
-          const data = await fsp.readFile(abs);
-          return new Response(data, {
-            status: 200,
-            headers: {
-              "Content-Type": VIEW_MIME[ext] || "application/octet-stream",
-              "Cache-Control": "no-store",
-            },
+          return serveFileResponse(abs, {
+            request: rawRequest,
+            contentType: VIEW_MIME[ext] || "application/octet-stream",
+            cacheControl: "private, no-cache",
           });
         };
 
-        addRoute("GET", mountPath, () => serveStatic(entryFile));
+        addRoute("GET", mountPath, (req) => serveStatic(entryFile, req.rawRequest));
         addRoute("GET", `${mountPath}/*`, (req) =>
-          serveStatic(req.params.wildcard || entryFile),
+          serveStatic(req.params.wildcard || entryFile, req.rawRequest),
         );
       },
       updateStatusPill: (pillId, patch) => {
@@ -808,6 +1081,7 @@ export class PluginHost {
       const msg = err instanceof Error ? err.message : String(err);
       this.runtimeErrors.set(id, msg);
       this.piBridge.remove(id);
+      this.removeDynamicProvidersForPlugin(id);
       for (const unsub of state.unsubscribers) unsub();
       for (const [svcId, svc] of [...this.services.entries()]) {
         if (svc.pluginId === id) this.services.delete(svcId);
@@ -821,6 +1095,7 @@ export class PluginHost {
     if (!state) return;
 
     this.piBridge.remove(id);
+    this.removeDynamicProvidersForPlugin(id);
     for (const unsub of state.unsubscribers) {
       try {
         unsub();
@@ -852,6 +1127,10 @@ export class PluginHost {
     }
     this.services.clear();
     this.waitingOn.clear();
+    if (this.dynamicProviders.size > 0) {
+      this.dynamicProviders.clear();
+      this.piHarnessBridge?.onProvidersChanged?.();
+    }
     this.piBridge.clearAll();
   }
 
@@ -1068,18 +1347,13 @@ export const paperpi = definePaperPiSurface({
     id: "${slug}",
     name: "${displayName}",
     version: "0.1.0",
-    description: "Pi extension upgraded with PaperPi hooks & status pill.",
+    description: "Pi extension upgraded with PaperPi hooks.",
   },
   setup(api) {
     api.registerUI({
-      statusPills: [
-        {
-          id: "${slug}-pill",
-          label: "${displayName}",
-          tone: "neutral",
-          actionRoute: "/api/p/${slug}/ping",
-        },
-      ],
+      i18n: {
+        "zh-CN": { textOverrides: {} },
+      },
     });
 
     api.pipe("rewrite:after", (payload) => {
@@ -1159,6 +1433,11 @@ export const paperpi = definePaperPiSurface({
   },
   setup(api, ctx) {
     api.registerView({ dir: path.join(import.meta.dirname, "ui") });
+    api.registerUI({
+      i18n: {
+        "zh-CN": { textOverrides: {} },
+      },
+    });
 
     api.registerRoute("GET", "/summary", () => {
       const ext = ctx.getPiExtensions().find((e) => e.id === "${cleanTarget}");
@@ -1179,15 +1458,26 @@ export const paperpi = definePaperPiSurface({
 <html lang="en">
 <head>
 <meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no" />
 <script src="/api/surface-i18n.js"></script>
 <script src="/api/surface-theme.js"></script>
+<script src="/api/surface-zoom.js"></script>
 <style>
-  body { font-family: Inter, -apple-system, sans-serif; background: #F9F8F6; color: #1A1A1A; margin: 0; padding: 24px; }
-  .card { max-width: 720px; margin: 0 auto; background: #fff; border: 1px solid #E7E5E0; border-radius: 8px; padding: 20px; }
+  :root {
+    --bg-chrome: #F9F8F6;
+    --bg-card: #FFFFFF;
+    --bg-subtle: #FAF9F7;
+    --border: #E7E5E0;
+    --ink: #1A1A1A;
+    --muted: #6B6862;
+    --accent: #2B4C7E;
+  }
+  body { font-family: Inter, -apple-system, sans-serif; background: var(--bg-chrome); color: var(--ink); margin: 0; padding: 24px; }
+  .card { max-width: 720px; margin: 0 auto; background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 20px; }
   h1 { font-size: 15px; margin: 0 0 6px; }
-  p { font-size: 12.5px; color: #6B6862; margin: 0 0 16px; }
-  button { background: #2B4C7E; color: #fff; border: 0; border-radius: 6px; padding: 7px 14px; font-size: 12.5px; cursor: pointer; }
-  pre { background: #FAF9F7; border: 1px solid #E7E5E0; border-radius: 6px; padding: 12px; font-size: 12px; overflow: auto; }
+  p { font-size: 12.5px; color: var(--muted); margin: 0 0 16px; }
+  button { background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 7px 14px; font-size: 12.5px; cursor: pointer; }
+  pre { background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 6px; padding: 12px; font-size: 12px; overflow: auto; }
 </style>
 </head>
 <body>
@@ -1198,6 +1488,8 @@ export const paperpi = definePaperPiSurface({
     <pre id="out">Loading extension metadata…</pre>
   </div>
   <script>
+    window.PaperPiI18n?.ready();
+    window.PaperPiTheme?.ready();
     fetch("/api/p/${sidecarId}/summary").then(r => r.json()).then(d => {
       document.getElementById("out").textContent = JSON.stringify(d, null, 2);
     });
@@ -1385,7 +1677,11 @@ export const paperpi = definePaperPiSurface({
   }
 
   getActivePiProviderRegistrations(): Array<{ name: string; config: ProviderConfig }> {
-    return this.piBridge.getAllProviderRegistrations();
+    const out = [...this.piBridge.getAllProviderRegistrations()];
+    for (const entry of this.dynamicProviders.values()) {
+      out.push({ name: entry.name, config: entry.config });
+    }
+    return out;
   }
 
   getActivePiNativeProviderRegistrations(): Array<{ provider: Provider }> {

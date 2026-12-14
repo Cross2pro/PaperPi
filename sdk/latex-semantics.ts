@@ -59,6 +59,7 @@ export interface SemanticElement extends LatexSemanticBlock {
     | "synctex-box"
     | "synctex-lines"
     | "pdf-ink-refined"
+    | "pdf-text"
     | "tex-probe";
   confidence: number;
 }
@@ -1557,4 +1558,247 @@ export function locatePdfTextInLatex(
     toOffset,
     exactMatch: true,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Visible-word extraction (used to align LaTeX source with PDF text content)
+// ---------------------------------------------------------------------------
+
+const MATH_ENV_SKIP = new Set([
+  ...EQUATION_ENVS,
+  "math",
+  "split",
+  "cases",
+  "array",
+  "matrix",
+  "pmatrix",
+  "bmatrix",
+  "vmatrix",
+  "Vmatrix",
+  "smallmatrix",
+  "aligned",
+  "gathered",
+  "tikzpicture",
+  ...VERBATIM_ENVS,
+]);
+
+const THEOREM_LIKE_ENV_RE =
+  /^(?:theorem|lemma|proposition|corollary|remark|definition|assumption|claim|conjecture|example|proof|observation|fact|property|problem|principle|insight|note)\*?$/i;
+
+/** Commands whose (optional and first mandatory) argument is not typeset as running text. */
+const DROP_FIRST_ARG_COMMANDS = new Set([
+  ...NON_VISIBLE_ARG_COMMANDS,
+  "footnote",
+  "footnotetext",
+  "footnotemark",
+  "thanks",
+  "marginpar",
+  "url",
+  "path",
+  "email",
+  "verb",
+  "phantom",
+  "hphantom",
+  "vphantom",
+  "color",
+  "pagecolor",
+  "definecolor",
+  "setlength",
+  "addtolength",
+  "setcounter",
+  "addtocounter",
+  "tcbset",
+  "newcommand",
+  "renewcommand",
+  "providecommand",
+  "DeclareMathOperator",
+  "caption",
+  "captionof",
+  "cmidrule",
+  "rule",
+  "textcolor",
+  "colorbox",
+  "href",
+  "hyperref",
+  "mathbb",
+  "mathcal",
+  "mathbf",
+  "mathrm",
+  "boldsymbol",
+  "mbox",
+]);
+
+/**
+ * Lowercased visible words. Latin words need at least 3 letters; every CJK
+ * character is its own token. Ligatures and combining accents are folded.
+ */
+export function tokenizeVisibleWords(text: string): string[] {
+  if (!text) return [];
+  const folded = text
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase();
+  const out: string[] = [];
+  const re = /[a-z]+|[㐀-鿿]/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(folded)) !== null) {
+    const w = m[0];
+    if (w.charCodeAt(0) >= 0x3400 || w.length >= 3) out.push(w);
+  }
+  return out;
+}
+
+/**
+ * Convert a LaTeX source slice to the words a reader sees in the PDF body:
+ * math, citations, references, labels, footnotes, captions, comments and
+ * environment options are dropped; formatting commands keep their argument.
+ */
+export function extractLatexVisibleWords(slice: string): string[] {
+  let text = "";
+  const n = slice.length;
+  const skipOptAndGroup = (from: number): number => {
+    let cursor = from;
+    const opt = readBalancedGroup(slice, cursor, "[", "]");
+    if (opt) cursor = opt.nextIdx;
+    const grp = readBalancedGroup(slice, cursor, "{", "}");
+    if (grp) cursor = grp.nextIdx;
+    return cursor;
+  };
+
+  for (let i = 0; i < n; i++) {
+    const ch = slice[i];
+
+    if (ch === "%") {
+      while (i + 1 < n && slice[i + 1] !== "\n") i++;
+      continue;
+    }
+
+    if (ch === "$") {
+      const dbl = slice[i + 1] === "$";
+      const close = slice.indexOf(dbl ? "$$" : "$", i + (dbl ? 2 : 1));
+      if (close === -1) break;
+      i = close + (dbl ? 1 : 0);
+      text += " ";
+      continue;
+    }
+
+    if (ch === "~") {
+      text += " ";
+      continue;
+    }
+
+    if (ch !== "\\") {
+      text += ch;
+      continue;
+    }
+
+    const next = slice[i + 1];
+    if (!next) break;
+
+    if (next === "[" || next === "(") {
+      const close = slice.indexOf(next === "[" ? "\\]" : "\\)", i + 2);
+      if (close === -1) break;
+      i = close + 1;
+      text += " ";
+      continue;
+    }
+    if (!/[a-zA-Z@]/.test(next)) {
+      // \\ \, \; \% \& \_ \' \" ... carry no word characters
+      if (next === "\\") {
+        const opt = readBalancedGroup(slice, i + 2, "[", "]");
+        if (opt) {
+          i = opt.nextIdx - 1;
+          text += " ";
+          continue;
+        }
+        text += " ";
+      } else if (!ACCENT_CHARS.has(next)) {
+        text += " ";
+      }
+      i += 1;
+      continue;
+    }
+
+    let k = i + 1;
+    while (k < n && /[a-zA-Z@]/.test(slice[k])) k++;
+    const cmd = slice.slice(i + 1, k);
+    if (slice[k] === "*") k++;
+
+    if (cmd === "begin" || cmd === "end") {
+      const env = readBalancedGroup(slice, k, "{", "}");
+      if (!env) {
+        i = k - 1;
+        continue;
+      }
+      const envName = env.content.trim();
+      let cursor = env.nextIdx;
+      if (cmd === "begin" && MATH_ENV_SKIP.has(envName)) {
+        const closeTag = `\\end{${envName}}`;
+        const close = slice.indexOf(closeTag, cursor);
+        cursor = close === -1 ? n : close + closeTag.length;
+        i = cursor - 1;
+        text += " ";
+        continue;
+      }
+      if (cmd === "begin") {
+        const keepTitle = THEOREM_LIKE_ENV_RE.test(envName);
+        const opt = readBalancedGroup(slice, cursor, "[", "]");
+        if (opt) {
+          cursor = opt.nextIdx;
+          if (keepTitle) text += ` ${opt.content} `;
+        }
+        if (!keepTitle) {
+          const extra = readBalancedGroup(slice, cursor, "{", "}");
+          if (extra) cursor = extra.nextIdx;
+        }
+      }
+      text += " ";
+      i = cursor - 1;
+      continue;
+    }
+
+    if (cmd === "item") {
+      const opt = readBalancedGroup(slice, k, "[", "]");
+      text += " ";
+      if (opt) {
+        text += ` ${opt.content} `;
+        k = opt.nextIdx;
+      }
+      i = k - 1;
+      continue;
+    }
+
+    if (HEADING_RE.test(`\\${cmd}`) || SECTION_OR_CAPTION_COMMANDS.has(cmd)) {
+      if (cmd === "caption") {
+        i = skipOptAndGroup(k) - 1;
+        text += " ";
+        continue;
+      }
+      const opt = readBalancedGroup(slice, k, "[", "]");
+      i = (opt ? opt.nextIdx : k) - 1;
+      text += " ";
+      continue;
+    }
+
+    if (DROP_FIRST_ARG_COMMANDS.has(cmd)) {
+      let cursor = skipOptAndGroup(k);
+      if (cmd === "href" || cmd === "textcolor" || cmd === "colorbox") {
+        // keep the second argument, which is the visible text
+        cursor = k;
+        const opt = readBalancedGroup(slice, cursor, "[", "]");
+        if (opt) cursor = opt.nextIdx;
+        const first = readBalancedGroup(slice, cursor, "{", "}");
+        if (first) cursor = first.nextIdx;
+      }
+      i = cursor - 1;
+      text += " ";
+      continue;
+    }
+
+    // Unknown or formatting command: drop the name, keep following text.
+    i = k - 1;
+    text += " ";
+  }
+
+  return tokenizeVisibleWords(text);
 }

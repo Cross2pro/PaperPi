@@ -8,6 +8,8 @@ export const THEME_STUDIO_ZH_CN: LocaleFragment = {
       "参考 VS Code 打造的配色主题插件：支持 15 套内置主题实时预览、工作台与 LaTeX 语法配色定制、跟随系统浅色/深色自动切换及 VS Code 主题 JSON 导入导出。",
     "Themes": "主题",
     "Theme Studio": "主题工坊",
+    "Appearance": "外观",
+    "Manage color themes": "管理配色主题",
 
     // Quick Theme Picker (ThemeQuickPicker.tsx)
     "Select Color Theme": "选择颜色主题",

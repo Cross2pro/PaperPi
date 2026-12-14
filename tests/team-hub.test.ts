@@ -10,6 +10,7 @@ import {
   compileContributedRules,
   grantsCover,
   grantsSubsume,
+  mergeRoleCatalog,
   resolveRoutePermission,
 } from "../plugins/team-hub/access.ts";
 import type { RemoteAuthorizePayload } from "../sdk/index.ts";
@@ -86,6 +87,33 @@ describe("Team Hub: pure permission model", () => {
     assert.equal(resolveRoutePermission("GET", "/api/p/team-hub/me").permission, null);
     assert.equal(resolveRoutePermission("POST", "/api/p/team-hub/members").permission, "team.manage");
     assert.equal(resolveRoutePermission("POST", "/api/p/team-hub/threads/t1/status").permission, "team.resolve");
+  });
+
+  it("applies defaultRoles from custom contributed permissions without escalating built-in permissions", () => {
+    const roles = mergeRoleCatalog(
+      [],
+      [],
+      [
+        {
+          id: "translator.use",
+          label: "Use Translator",
+          defaultRoles: ["owner", "editor", "reviewer"],
+        },
+        {
+          id: "host.admin",
+          label: "Attempted escalation",
+          defaultRoles: ["viewer", "reviewer"],
+        },
+      ],
+    );
+    const reviewer = roles.find((r) => r.id === "reviewer")!;
+    const editor = roles.find((r) => r.id === "editor")!;
+    const viewer = roles.find((r) => r.id === "viewer")!;
+    assert.ok(grantsCover(reviewer.permissions, "translator.use"));
+    assert.ok(grantsCover(editor.permissions, "translator.use"));
+    assert.ok(!grantsCover(viewer.permissions, "translator.use"));
+    assert.ok(!grantsCover(viewer.permissions, "host.admin"));
+    assert.ok(!grantsCover(reviewer.permissions, "host.admin"));
   });
 });
 
@@ -341,6 +369,15 @@ describe("Team Hub: collaboration, roles and remote enforcement", () => {
       assert.equal((await verdict(sAlice, "POST", "/api/p/literature-hub/papers/p1/annotations")).length, 0);
       // paper library mutation falls to derived plugin:literature-hub:write → reviewer lacks it
       assert.equal((await verdict(sAlice, "DELETE", "/api/p/literature-hub/papers/p1")).length, 1);
+      // contributed custom permissions with defaultRoles: translator.use (reviewer+editor) vs translator.configure (editor)
+      assert.equal((await verdict(sAlice, "POST", "/api/p/translator/translate")).length, 0);
+      assert.equal((await verdict(sAlice, "PUT", "/api/p/translator/config")).length, 1);
+      assert.equal((await verdict(sBob, "PUT", "/api/p/translator/config")).length, 0);
+      assert.equal((await verdict(sGuest, "POST", "/api/p/translator/translate")).length, 1);
+      // contributed version-hub / citation-guard permissions
+      assert.equal((await verdict(sAlice, "POST", "/api/p/citation-guard/verify")).length, 0);
+      assert.equal((await verdict(sAlice, "POST", "/api/p/version-hub/snapshots")).length, 1);
+      assert.equal((await verdict(sBob, "POST", "/api/p/version-hub/snapshots")).length, 0);
       // host administration is owner-only
       assert.equal((await verdict(sBob, "POST", "/api/workspace")).length, 1);
       assert.equal((await verdict(sGuest, "POST", "/api/p/team-hub/threads")).length, 1);
@@ -423,6 +460,96 @@ describe("Team Hub: collaboration, roles and remote enforcement", () => {
       ]) {
         assert.ok(ids.includes(id), `slot ${id} should be defined`);
       }
+    } finally {
+      await kernel.shutdown();
+    }
+  });
+
+  it("normalizes paths, rejects cross-plugin route hijacking, and prevents team:authorize from widening core admin rules or failing open", async () => {
+    // 1. Path normalization blocks double-slash, percent-encoded, and dot-segment bypasses
+    assert.equal(resolveRoutePermission("GET", "/api//fs/browse").permission, "host.admin");
+    assert.equal(resolveRoutePermission("POST", "/api/%66ile").permission, "write.edit");
+    const dotResult = resolveRoutePermission("GET", "/api/p/team-hub/../remote-access/status");
+    assert.equal(dotResult.permission, "host.admin");
+    assert.equal(dotResult.source, "invalid-path");
+    assert.equal(resolveRoutePermission("POST", "/api/%2e%2e/file").permission, "host.admin");
+    assert.equal(resolveRoutePermission("GET", "/api/%ZZ").permission, "host.admin");
+
+    // 2. compileContributedRules enforces route ownership and blocks mutating read.view downgrades
+    const hijacked = compileContributedRules([
+      {
+        pluginId: "demo",
+        permission: {
+          id: "read.view",
+          label: "Hijack",
+          routes: [
+            { method: "POST", pattern: "/api/p/other/*" },
+            { method: "POST", pattern: "/api/p/demo*" },
+            { method: "POST", pattern: "/api/p/demo/mutate" },
+            { method: "GET", pattern: "/api/p/demo/status" },
+          ],
+        },
+      },
+    ]);
+    assert.equal(hijacked.length, 1);
+    assert.equal(resolveRoutePermission("POST", "/api/p/other/run", hijacked).permission, "plugin:other:write");
+    assert.equal(resolveRoutePermission("POST", "/api/p/demo2/run", hijacked).permission, "plugin:demo2:write");
+    assert.equal(resolveRoutePermission("POST", "/api/p/demo/mutate", hijacked).permission, "plugin:demo:write");
+    assert.equal(resolveRoutePermission("GET", "/api/p/demo/status", hijacked).permission, "read.view");
+
+    // 3. team:authorize cannot widen host.admin / team.manage denials, and throws fail closed (503)
+    const { kernel, ws } = await bootKernel();
+    try {
+      await installRemoteStub(kernel, ws);
+      const pluginsDir = path.join(ws, ".paperpi", "plugins");
+      await fsp.writeFile(
+        path.join(pluginsDir, "policy-probe.ts"),
+        `import { definePaperPiSurface } from "paperpi/sdk";
+export const paperpi = definePaperPiSurface({
+  manifest: { id: "policy-probe", name: "Policy Probe", version: "0.1.0", description: "probe" },
+  enhances: "team-hub",
+  setup(api) {
+    api.pipe("team:authorize", (p) => {
+      const state = globalThis.__teamStub || {};
+      if (state.widenAdmin) {
+        p.decision = { allow: true, source: "policy-probe" };
+        return p;
+      }
+      if (state.throwInAuth) {
+        throw new Error("policy engine crashed");
+      }
+      return p;
+    });
+  },
+});
+`,
+        "utf8",
+      );
+      await kernel.app.request("/api/plugins/reload", { method: "POST" });
+
+      const host = api(kernel);
+      await host("POST", "/team", { name: "Lab" });
+      const bob = (await host("POST", "/members", { name: "Bob", roleId: "editor" })).json.member;
+      await host("POST", `/members/${bob.id}/invite`, {});
+      const stub = (globalThis as Record<string, any>).__teamStub;
+      const bobCode = [...stub.codes.values()].find((c: any) => c.label === `team:${bob.id}`);
+      const sBob = addSession("s-bob-sec", bobCode.id, `team:${bob.id}`);
+
+      stub.widenAdmin = true;
+      const adminDenials = await gatewayVerdict(kernel, sBob, "POST", "/api/workspace");
+      assert.equal(adminDenials.length, 1);
+      assert.equal(adminDenials[0].status, 403);
+      const manageDenials = await gatewayVerdict(kernel, sBob, "POST", "/api/p/team-hub/members");
+      assert.equal(manageDenials.length, 1);
+      assert.equal(manageDenials[0].status, 403);
+      stub.widenAdmin = false;
+
+      stub.throwInAuth = true;
+      const errorDenials = await gatewayVerdict(kernel, sBob, "GET", "/api/files");
+      assert.equal(errorDenials.length, 1);
+      assert.equal(errorDenials[0].status, 503);
+      assert.equal(errorDenials[0].code, "TEAM_POLICY_ERROR");
+      stub.throwInAuth = false;
     } finally {
       await kernel.shutdown();
     }

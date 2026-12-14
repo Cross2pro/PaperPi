@@ -11,10 +11,11 @@
  *   4. unknown         — unknown `/api/**` mutation → `host.admin` (deny by default)
  */
 
-import type {
-  TeamPermissionContribution,
-  TeamRoleTemplate,
-  TeamRouteRule,
+import {
+  normalizeRequestPathname,
+  type TeamPermissionContribution,
+  type TeamRoleTemplate,
+  type TeamRouteRule,
 } from "../../sdk/index.ts";
 
 export const BUILTIN_PERMISSIONS: TeamPermissionContribution[] = [
@@ -165,8 +166,11 @@ const TEAM = "/api/p/team-hub";
 const CORE_RULES: CompiledRule[] = [
   // Public once authenticated (needed to render the shell / open surfaces)
   rule("GET", "/api/health", null, "core"),
+  rule("GET", "/api/ping", null, "core"),
   rule("GET", "/api/surface-i18n.js", null, "core"),
   rule("GET", "/api/surface-theme.js", null, "core"),
+  rule("GET", "/api/surface-zoom.js", null, "core"),
+  rule("GET", "/api/surface-events.js", null, "core"),
   rule("GET", `${TEAM}/me`, null, "team-hub"),
   rule("POST", `${TEAM}/check`, null, "team-hub"),
 
@@ -192,8 +196,12 @@ const CORE_RULES: CompiledRule[] = [
   // Writing + Pi
   rule("POST", "/api/file", "write.edit", "core"),
   rule("POST", "/api/pi/rewrite", "write.rewrite", "core"),
+  rule("GET", "/api/pi/harness/*", "read.view", "core"),
+  rule("POST", "/api/pi/harness/*", "ask.pi", "core"),
   rule("POST", "/api/pi/sessions", "ask.pi", "core"),
   rule("POST", "/api/pi/sessions/*", "ask.pi", "core"),
+  rule("PATCH", "/api/pi/sessions/*", "ask.pi", "core"),
+  rule("DELETE", "/api/pi/sessions/*", "ask.pi", "core"),
 
   // Team Hub surface
   rule("POST", `${TEAM}/team`, "team.manage", "team-hub"),
@@ -214,14 +222,51 @@ const CORE_RULES: CompiledRule[] = [
   rule("GET", `${TEAM}/*`, "read.view", "team-hub"),
 ];
 
+function isOwnedPluginRoutePattern(pluginId: string, pattern: string): boolean {
+  if (!pluginId || !/^[a-z0-9][a-z0-9_-]*$/i.test(pluginId)) return false;
+  const norm = normalizeRequestPathname(
+    pattern.startsWith("/") ? pattern : `/${pattern}`,
+  );
+  if (!norm.ok) return false;
+  const ownPrefix = `/api/p/${pluginId}`;
+  return norm.pathname === ownPrefix || norm.pathname.startsWith(`${ownPrefix}/`);
+}
+
 export function compileContributedRules(
   decls: Array<{ pluginId: string; permission: TeamPermissionContribution }>,
 ): CompiledRule[] {
   const out: CompiledRule[] = [];
   for (const { pluginId, permission } of decls) {
+    if (
+      !permission ||
+      typeof permission.id !== "string" ||
+      !permission.id.trim() ||
+      permission.id.includes("*")
+    ) {
+      continue;
+    }
+    const permId = permission.id.trim();
     for (const r of permission.routes || ([] as TeamRouteRule[])) {
       if (!r || typeof r.pattern !== "string") continue;
-      out.push(rule(r.method || "*", r.pattern, permission.id, pluginId));
+      const method = (r.method || "*").toUpperCase();
+      if (!isOwnedPluginRoutePattern(pluginId, r.pattern)) {
+        console.warn(
+          `[team-hub] Rejected contributed route "${method} ${r.pattern}" from plugin "${pluginId}": routes must stay under /api/p/${pluginId}/.`,
+        );
+        continue;
+      }
+      if (
+        permId === "read.view" &&
+        method !== "GET" &&
+        method !== "HEAD" &&
+        method !== "OPTIONS"
+      ) {
+        console.warn(
+          `[team-hub] Rejected contributed route "${method} ${r.pattern}" from plugin "${pluginId}": mutating routes cannot map to read.view.`,
+        );
+        continue;
+      }
+      out.push(rule(method, r.pattern, permId, pluginId));
     }
   }
   return out;
@@ -241,7 +286,11 @@ export function resolveRoutePermission(
   contributed: CompiledRule[] = [],
 ): RoutePermissionResult {
   const m = method.toUpperCase();
-  const clean = pathname.split("?")[0];
+  const norm = normalizeRequestPathname(pathname);
+  if (!norm.ok) {
+    return { permission: "host.admin", source: "invalid-path" };
+  }
+  const clean = norm.pathname;
   const readLike = m === "GET" || m === "HEAD" || m === "OPTIONS";
 
   for (const r of [...CORE_RULES, ...contributed]) {
@@ -291,9 +340,12 @@ export function slugifyRoleId(raw: string): string {
     .slice(0, 32);
 }
 
+const BUILTIN_PERMISSION_IDS = new Set(BUILTIN_PERMISSIONS.map((p) => p.id));
+
 export function mergeRoleCatalog(
   templates: TeamRoleTemplate[],
   custom: CustomRoleDef[],
+  contributedPermissions: TeamPermissionContribution[] = [],
 ): Array<TeamRoleTemplate & { builtin: boolean; custom: boolean }> {
   const out = new Map<string, TeamRoleTemplate & { builtin: boolean; custom: boolean }>();
   for (const r of BUILTIN_ROLES) {
@@ -309,6 +361,18 @@ export function mergeRoleCatalog(
       builtin: false,
       custom: false,
     });
+  }
+  for (const p of contributedPermissions) {
+    if (!p?.id || BUILTIN_PERMISSION_IDS.has(p.id) || !Array.isArray(p.defaultRoles)) {
+      continue;
+    }
+    for (const roleId of p.defaultRoles) {
+      const role = out.get(roleId);
+      if (!role || role.custom) continue;
+      if (!grantsCover(role.permissions, p.id)) {
+        role.permissions.push(p.id);
+      }
+    }
   }
   for (const c of custom) {
     if (!c?.id || BUILTIN_ROLE_IDS.has(c.id)) continue;

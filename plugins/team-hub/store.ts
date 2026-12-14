@@ -95,21 +95,38 @@ async function writeJsonAtomic(abs: string, data: unknown): Promise<void> {
 // Team config
 // ---------------------------------------------------------------------------
 
+const teamReadCache = new Map<
+  string,
+  { mtimeMs: number; size: number; value: TeamConfig }
+>();
+
 export async function readTeam(root: string): Promise<TeamConfig | null> {
   if (!root) return null;
   const abs = path.resolve(root, TEAM_FILE_REL);
-  if (!fs.existsSync(abs)) return null;
+  let stat: fs.Stats;
+  try {
+    stat = await fsp.stat(abs);
+  } catch {
+    teamReadCache.delete(abs);
+    return null;
+  }
+  const cached = teamReadCache.get(abs);
+  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+    return cached.value;
+  }
   let raw: Partial<TeamConfig> | null;
   try {
     raw = JSON.parse(await fsp.readFile(abs, "utf8")) as Partial<TeamConfig>;
   } catch {
+    teamReadCache.delete(abs);
     // Fail closed: a corrupt policy file must not silently disable enforcement.
     throw new Error("`.paperpi/team/team.json` is unreadable — fix or delete it.");
   }
   if (!raw || typeof raw !== "object") {
+    teamReadCache.delete(abs);
     throw new Error("`.paperpi/team/team.json` is malformed.");
   }
-  return {
+  const parsed: TeamConfig = {
     version: 1,
     name: String(raw.name || "Team"),
     createdAt: raw.createdAt || new Date(0).toISOString(),
@@ -119,6 +136,8 @@ export async function readTeam(root: string): Promise<TeamConfig | null> {
     members: Array.isArray(raw.members) ? raw.members : [],
     customRoles: Array.isArray(raw.customRoles) ? raw.customRoles : [],
   };
+  teamReadCache.set(abs, { mtimeMs: stat.mtimeMs, size: stat.size, value: parsed });
+  return parsed;
 }
 
 export function mutateTeam<T>(

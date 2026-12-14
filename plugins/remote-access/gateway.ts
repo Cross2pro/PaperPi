@@ -1,6 +1,7 @@
 import http from "node:http";
 import net from "node:net";
 import type { Duplex } from "node:stream";
+import { normalizeRequestPathname } from "../../sdk/index.ts";
 import {
   COOKIE_NAME,
   formatAuthCode,
@@ -27,6 +28,7 @@ export interface RemoteGatewayOptions {
   fallbackToEphemeral?: boolean;
   resolveUpstream: (reqPathWithQuery: string) => URL;
   getSettings: () => GatewaySettingsSnapshot;
+  getTunnelProtocol?: () => string | null;
   onSessionActivity?: () => void;
   /**
    * Open extension point: ask collaborating plugins (via pipe `remote:authorize`) whether an
@@ -87,14 +89,65 @@ export function extractClientIp(req: http.IncomingMessage): string {
   return cleanIp(remoteAddr || "unknown");
 }
 
+function parseSafeRequestTarget(rawUrl: string):
+  | { ok: true; pathname: string; search: string; forwardUrl: string }
+  | { ok: false; reason: string } {
+  let target = rawUrl || "/";
+  if (!target.startsWith("/")) {
+    let parsed: URL;
+    try {
+      parsed = new URL(target, "http://localhost");
+    } catch {
+      return { ok: false, reason: "Invalid request URL." };
+    }
+    if (parsed.origin !== "http://localhost") {
+      return {
+        ok: false,
+        reason: "Absolute cross-origin request URLs are not allowed.",
+      };
+    }
+    target = `${parsed.pathname}${parsed.search}`;
+  }
+  const qIdx = target.indexOf("?");
+  const rawPath = qIdx === -1 ? target : target.slice(0, qIdx);
+  const rawSearch = qIdx === -1 ? "" : target.slice(qIdx);
+  const norm = normalizeRequestPathname(rawPath);
+  if (!norm.ok) return norm;
+
+  let canonicalSearch = "";
+  if (rawSearch) {
+    try {
+      canonicalSearch = new URL(`http://localhost${norm.canonicalUrlPath}${rawSearch}`).search;
+    } catch {
+      return { ok: false, reason: "Invalid query string in request URL." };
+    }
+  }
+  return {
+    ok: true,
+    pathname: norm.pathname,
+    search: canonicalSearch,
+    forwardUrl: `${norm.canonicalUrlPath}${canonicalSearch}`,
+  };
+}
+
 export function isHostProtectedRoute(
   method: string,
   pathname: string,
   protectHostRoutes: boolean,
 ): { blocked: boolean; reason?: string; isRemoteSelf?: boolean } {
+  const norm = normalizeRequestPathname(pathname);
+  if (!norm.ok) {
+    return {
+      blocked: true,
+      reason: norm.reason,
+    };
+  }
+  const p =
+    norm.pathname.length > 1 ? norm.pathname.replace(/\/+$/, "") : norm.pathname;
+
   if (
-    pathname === "/api/p/remote-access" ||
-    pathname.startsWith("/api/p/remote-access/")
+    p === "/api/p/remote-access" ||
+    p.startsWith("/api/p/remote-access/")
   ) {
     return {
       blocked: true,
@@ -109,16 +162,16 @@ export function isHostProtectedRoute(
 
   const upper = method.toUpperCase();
   if (
-    (upper === "POST" && pathname === "/api/fs/pick-folder") ||
-    (upper === "GET" && pathname === "/api/fs/browse") ||
-    (upper === "POST" && pathname === "/api/workspace") ||
-    (upper === "PUT" && pathname === "/api/config") ||
-    (upper === "POST" && pathname === "/api/plugins/reload") ||
-    (upper === "POST" && pathname === "/api/plugins/scaffold") ||
-    (upper === "POST" && pathname === "/api/plugins/scaffold-sidecar") ||
-    (upper === "POST" && pathname === "/api/pi/magpie/refresh") ||
-    (upper === "POST" && /^\/api\/plugins\/[^/]+\/toggle$/.test(pathname)) ||
-    (upper === "PUT" && /^\/api\/plugins\/[^/]+\/settings$/.test(pathname))
+    (upper === "POST" && p === "/api/fs/pick-folder") ||
+    (upper === "GET" && p === "/api/fs/browse") ||
+    (upper === "POST" && p === "/api/workspace") ||
+    (upper === "PUT" && p === "/api/config") ||
+    (upper === "POST" && p === "/api/plugins/reload") ||
+    (upper === "POST" && p === "/api/plugins/scaffold") ||
+    (upper === "POST" && p === "/api/plugins/scaffold-sidecar") ||
+    (upper === "POST" && p === "/api/pi/magpie/refresh") ||
+    (upper === "POST" && /^\/api\/plugins\/[^/]+\/toggle$/.test(p)) ||
+    (upper === "PUT" && /^\/api\/plugins\/[^/]+\/settings$/.test(p))
   ) {
     return {
       blocked: true,
@@ -292,6 +345,11 @@ export class RemoteGateway {
   private unsubRevoked: (() => void) | null = null;
   private readonly activeResponsesBySession = new Map<string, Set<http.ServerResponse>>();
   private readonly activeSocketsBySession = new Map<string, Set<Duplex>>();
+  private readonly upstreamAgent = new http.Agent({
+    keepAlive: true,
+    maxSockets: 64,
+    keepAliveMsecs: 30_000,
+  });
 
   constructor(opts: RemoteGatewayOptions) {
     this.opts = opts;
@@ -447,6 +505,8 @@ export class RemoteGateway {
       this.terminateSessionConnections(sessionId);
     }
 
+    this.upstreamAgent.destroy();
+
     const srv = this.server;
     this.server = null;
     this.boundHost = null;
@@ -470,8 +530,14 @@ export class RemoteGateway {
     res: http.ServerResponse,
   ): Promise<void> {
     const rawUrl = req.url || "/";
-    const url = new URL(rawUrl, "http://localhost");
-    const pathname = url.pathname;
+    const parsed = parseSafeRequestTarget(rawUrl);
+    if (!parsed.ok) {
+      sendJson(res, 400, { error: parsed.reason, code: "INVALID_PATH" });
+      return;
+    }
+    const url = new URL(`http://localhost${parsed.forwardUrl}`);
+    const pathname = parsed.pathname;
+    const forwardUrl = parsed.forwardUrl;
     const method = (req.method || "GET").toUpperCase();
     const lang = detectLangFromAcceptHeader(req.headers["accept-language"]);
     const secure = isRequestHttps(req);
@@ -554,8 +620,14 @@ export class RemoteGateway {
       return;
     }
 
-    // 4b. Ask collaborating plugins (team permissions, ACLs, …) through the open pipe
-    if (this.opts.authorizeRequest) {
+    // 4b. Ask collaborating plugins (team permissions, ACLs, …) through the open pipe.
+    // Fast-path static frontend assets (JS/CSS/fonts/icons) that are already session-authenticated.
+    const isStaticAsset =
+      (method === "GET" || method === "HEAD") &&
+      !pathname.startsWith("/api/") &&
+      (pathname.startsWith("/assets/") ||
+        /\.(?:js|mjs|css|woff2?|ttf|eot|svg|png|jpe?g|webp|ico|map)$/i.test(pathname));
+    if (this.opts.authorizeRequest && !isStaticAsset) {
       const verdict = await this.opts.authorizeRequest({
         method,
         pathname,
@@ -574,7 +646,7 @@ export class RemoteGateway {
     }
 
     // 5. Proxy authorized request to upstream local PaperPi server
-    this.proxyHttpRequest(req, res, session, rawUrl, secure);
+    this.proxyHttpRequest(req, res, session, forwardUrl, secure);
   }
 
   private async handleAuthRoute(
@@ -856,7 +928,20 @@ export class RemoteGateway {
     if (req.headers.host) {
       outHeaders["x-forwarded-host"] = req.headers.host;
     }
+    outHeaders["x-paperpi-remote"] = "1";
     outHeaders["x-paperpi-remote-session"] = session.id;
+    const tunnelProtocol = this.opts.getTunnelProtocol?.();
+    if (tunnelProtocol) {
+      outHeaders["x-paperpi-tunnel-protocol"] = tunnelProtocol;
+    }
+
+    req.socket?.setNoDelay?.(true);
+    res.socket?.setNoDelay?.(true);
+
+    const acceptHeader = String(req.headers.accept || "").toLowerCase();
+    const isLikelySse =
+      acceptHeader.includes("text/event-stream") ||
+      rawUrl.startsWith("/api/events");
 
     const targetPath = `${upstream.pathname === "/" ? "" : upstream.pathname.replace(/\/+$/, "")}${rawUrl.startsWith("/") ? rawUrl : `/${rawUrl}`}`;
     const proxyReq = http.request(
@@ -866,6 +951,7 @@ export class RemoteGateway {
         path: targetPath || "/",
         method: req.method || "GET",
         headers: outHeaders,
+        agent: isLikelySse ? false : this.upstreamAgent,
       },
       (proxyRes) => {
         const resHeaders: http.OutgoingHttpHeaders = {};
@@ -935,7 +1021,15 @@ export class RemoteGateway {
     head: Buffer,
   ): void {
     const rawUrl = req.url || "/";
-    const url = new URL(rawUrl, "http://localhost");
+    const parsed = parseSafeRequestTarget(rawUrl);
+    if (!parsed.ok) {
+      socket.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+    const pathname = parsed.pathname;
+    const search = parsed.search;
+    const forwardUrl = parsed.forwardUrl;
     const session = this.opts.authStore.verifySessionCookie(req.headers.cookie);
 
     if (!session) {
@@ -955,7 +1049,7 @@ export class RemoteGateway {
     const settings = this.opts.getSettings();
     const prot = isHostProtectedRoute(
       "GET",
-      url.pathname,
+      pathname,
       settings.protectHostRoutes,
     );
     if (prot.blocked) {
@@ -970,8 +1064,8 @@ export class RemoteGateway {
       void this.opts
         .authorizeRequest({
           method: "GET",
-          pathname: url.pathname,
-          search: url.search,
+          pathname,
+          search,
           session,
         })
         .then((verdict) => {
@@ -980,7 +1074,7 @@ export class RemoteGateway {
             socket.destroy();
             return;
           }
-          this.connectUpgrade(req, socket, head, rawUrl, session);
+          this.connectUpgrade(req, socket, head, forwardUrl, session);
         })
         .catch(() => {
           socket.destroy();
@@ -988,7 +1082,7 @@ export class RemoteGateway {
       return;
     }
 
-    this.connectUpgrade(req, socket, head, rawUrl, session);
+    this.connectUpgrade(req, socket, head, forwardUrl, session);
   }
 
   private connectUpgrade(

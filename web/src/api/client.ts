@@ -1,3 +1,4 @@
+import { pickFolderViaTauri } from "../desktop/tauri";
 import type {
   AnnotationReply,
   CompileResult,
@@ -22,23 +23,113 @@ import type {
   WorkspaceInfo,
 } from "../types";
 
+export interface NetworkRequestMetric {
+  ok: boolean;
+  status: number;
+  code?: string;
+  durationMs: number;
+  inFlight: number;
+}
+
+export interface PingResponse {
+  ok: boolean;
+  serverTs: number;
+  remote: boolean;
+  tunnelProtocol: string | null;
+}
+
+type NetworkMetricListener = (metric: NetworkRequestMetric) => void;
+const metricListeners = new Set<NetworkMetricListener>();
+const inFlightGets = new Map<string, Promise<unknown>>();
+let inFlightCount = 0;
+
+export function onNetworkMetric(listener: NetworkMetricListener): () => void {
+  metricListeners.add(listener);
+  return () => {
+    metricListeners.delete(listener);
+  };
+}
+
+function emitNetworkMetric(metric: NetworkRequestMetric): void {
+  for (const fn of metricListeners) {
+    try {
+      fn(metric);
+    } catch {
+      // ignore listener errors
+    }
+  }
+}
+
 async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
-  const text = await res.text();
-  let data: unknown = null;
-  try {
-    data = text ? JSON.parse(text) : null;
-  } catch {
-    data = text;
+  const method = (init?.method || "GET").toUpperCase();
+  const canDedupe = method === "GET" && !init?.signal && url !== "/api/ping";
+  if (canDedupe) {
+    const existing = inFlightGets.get(url);
+    if (existing) return existing as Promise<T>;
   }
-  if (!res.ok) {
-    const msg =
-      data && typeof data === "object" && "error" in data
-        ? String((data as { error: unknown }).error)
-        : `HTTP ${res.status}`;
-    throw new Error(msg);
+
+  const run = (async () => {
+    const started = typeof performance !== "undefined" ? performance.now() : Date.now();
+    inFlightCount += 1;
+    let recorded = false;
+    try {
+      const res = await fetch(url, init);
+      const text = await res.text();
+      let data: unknown = null;
+      try {
+        data = text ? JSON.parse(text) : null;
+      } catch {
+        data = text;
+      }
+      const elapsed =
+        (typeof performance !== "undefined" ? performance.now() : Date.now()) - started;
+      const code =
+        data && typeof data === "object" && "code" in data
+          ? String((data as { code: unknown }).code)
+          : undefined;
+      inFlightCount = Math.max(0, inFlightCount - 1);
+      recorded = true;
+      emitNetworkMetric({
+        ok: res.ok,
+        status: res.status,
+        code,
+        durationMs: Math.round(elapsed),
+        inFlight: inFlightCount,
+      });
+      if (!res.ok) {
+        const msg =
+          data && typeof data === "object" && "error" in data
+            ? String((data as { error: unknown }).error)
+            : `HTTP ${res.status}`;
+        throw new Error(msg);
+      }
+      return data as T;
+    } catch (err) {
+      if (!recorded) {
+        const elapsed =
+          (typeof performance !== "undefined" ? performance.now() : Date.now()) - started;
+        inFlightCount = Math.max(0, inFlightCount - 1);
+        const isAbort = err instanceof DOMException && err.name === "AbortError";
+        if (!isAbort) {
+          emitNetworkMetric({
+            ok: false,
+            status: 0,
+            durationMs: Math.round(elapsed),
+            inFlight: inFlightCount,
+          });
+        }
+      }
+      throw err;
+    }
+  })();
+
+  if (canDedupe) {
+    inFlightGets.set(url, run);
+    run.finally(() => {
+      if (inFlightGets.get(url) === run) inFlightGets.delete(url);
+    });
   }
-  return data as T;
+  return run;
 }
 
 export async function consumeSSE(
@@ -84,6 +175,7 @@ export async function consumeSSE(
 }
 
 export const api = {
+  ping: () => jsonFetch<PingResponse>("/api/ping", { cache: "no-store" }),
   getHealth: () => jsonFetch<HealthResponse>("/api/health"),
   getWorkspace: () => jsonFetch<WorkspaceInfo>("/api/workspace"),
   switchWorkspace: (path: string) =>
@@ -122,11 +214,14 @@ export const api = {
     jsonFetch<FsBrowseResponse>(
       `/api/fs/browse${dir ? `?dir=${encodeURIComponent(dir)}` : ""}`,
     ),
-  pickFolder: () =>
-    jsonFetch<{ cancelled?: boolean; unsupported?: boolean; path?: string; error?: string }>(
+  pickFolder: async () => {
+    const nativePick = await pickFolderViaTauri();
+    if (nativePick) return nativePick;
+    return jsonFetch<{ cancelled?: boolean; unsupported?: boolean; path?: string; error?: string }>(
       "/api/fs/pick-folder",
       { method: "POST" },
-    ),
+    );
+  },
 
   getFiles: () => jsonFetch<{ tree: FileTreeNode[] }>("/api/files"),
   getFile: (path: string) =>
@@ -265,6 +360,10 @@ export const api = {
     jsonFetch<{ map: DocumentSemanticMap }>(
       `/api/p/synctex-bridge/elements${mainFile ? `?file=${encodeURIComponent(mainFile)}` : ""}`,
     ),
+  getSyncTexElementsForPdf: (pdfRelPath: string) =>
+    jsonFetch<{ matched: boolean; reason?: string; map?: DocumentSemanticMap }>(
+      `/api/p/synctex-bridge/elements-for-pdf?pdf=${encodeURIComponent(pdfRelPath)}`,
+    ),
   synctexForward: (file: string, line: number, mainFile?: string) =>
     jsonFetch<{ match: SyncTexMatch | null }>(
       `/api/p/synctex-bridge/forward?file=${encodeURIComponent(file)}&line=${line}${mainFile ? `&mainFile=${encodeURIComponent(mainFile)}` : ""}`,
@@ -302,7 +401,9 @@ export const api = {
     ),
   createAnnotation: (
     paperId: string,
-    ann: Omit<PaperAnnotation, "id" | "paperId" | "createdAt">,
+    ann: Omit<PaperAnnotation, "id" | "paperId" | "createdAt"> & {
+      imageBase64?: string;
+    },
   ) =>
     jsonFetch<{ annotation: PaperAnnotation }>(
       `/api/p/literature-hub/papers/${encodeURIComponent(paperId)}/annotations`,
@@ -478,6 +579,20 @@ export const api = {
   getSession: (id: string) =>
     jsonFetch<{ session: SessionStateSnapshot }>(
       `/api/pi/sessions/${encodeURIComponent(id)}`,
+    ),
+  renameSession: (id: string, name: string) =>
+    jsonFetch<{ session: SessionStateSnapshot }>(
+      `/api/pi/sessions/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      },
+    ),
+  deleteSession: (id: string) =>
+    jsonFetch<{ ok: boolean; deleted?: boolean }>(
+      `/api/pi/sessions/${encodeURIComponent(id)}`,
+      { method: "DELETE" },
     ),
   branchSession: (id: string, targetEntryId?: string, label?: string) =>
     jsonFetch<{ session: SessionStateSnapshot }>(

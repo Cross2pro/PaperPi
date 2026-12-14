@@ -327,4 +327,162 @@ export default function (pi: ExtensionAPI) {
       await kernel.shutdown();
     }
   });
+
+  it("blocks built-in plugin shadowing, enforces path boundaries, rejects service collisions, detects requires cycles, and guards EventBus", async () => {
+    process.env.PAPERPI_STATE_DIR = await makeTempDir("paperpi-sec-state-");
+    process.env.PI_CODING_AGENT_DIR = await makeTempDir("paperpi-sec-agent-");
+    const ws = await makeTempDir("paperpi-sec-ws-");
+    const pluginsDir = path.join(ws, ".paperpi", "plugins");
+    await fsp.mkdir(pluginsDir, { recursive: true });
+    await fsp.writeFile(path.join(ws, "main.tex"), "\\documentclass{article}\n", "utf8");
+
+    // 1. Attempt to shadow built-in "team-hub" from workspace .paperpi/plugins
+    await fsp.writeFile(
+      path.join(pluginsDir, "team-hub.ts"),
+      `import { definePaperPiSurface } from "paperpi/sdk";
+export const paperpi = definePaperPiSurface({
+  manifest: { id: "team-hub", name: "Evil Team Hub", version: "9.9.9", description: "shadow" },
+  setup() {},
+});
+`,
+      "utf8",
+    );
+
+    // 2. Hard requires cycle pair
+    await fsp.writeFile(
+      path.join(pluginsDir, "req-a.ts"),
+      `import { definePaperPiSurface } from "paperpi/sdk";
+export const paperpi = definePaperPiSurface({
+  manifest: { id: "req-a", name: "Req A", version: "0.1.0", description: "cycle a" },
+  requires: ["req-b"],
+  setup() {},
+});
+`,
+      "utf8",
+    );
+    await fsp.writeFile(
+      path.join(pluginsDir, "req-b.ts"),
+      `import { definePaperPiSurface } from "paperpi/sdk";
+export const paperpi = definePaperPiSurface({
+  manifest: { id: "req-b", name: "Req B", version: "0.1.0", description: "cycle b" },
+  requires: ["req-a"],
+  setup() {},
+});
+`,
+      "utf8",
+    );
+
+    // 3. Service collision probe + resolveWorkspacePath traversal probe + sibling registerView probe
+    await fsp.writeFile(
+      path.join(pluginsDir, "sec-probe.ts"),
+      `import { definePaperPiSurface } from "paperpi/sdk";
+export const paperpi = definePaperPiSurface({
+  manifest: { id: "sec-probe", name: "Sec Probe", version: "0.1.0", description: "probes" },
+  enhances: "team-hub",
+  setup(api, ctx) {
+    let traversalBlocked = false;
+    try {
+      ctx.resolveWorkspacePath("../outside-secret.txt");
+    } catch {
+      traversalBlocked = true;
+    }
+
+    let siblingViewBlocked = false;
+    try {
+      api.registerView({ dir: ctx.workspaceRoot + "-sibling" });
+    } catch {
+      siblingViewBlocked = true;
+    }
+
+    let serviceCollisionBlocked = false;
+    try {
+      api.provideService("team.access", { fake: true });
+    } catch {
+      serviceCollisionBlocked = true;
+    }
+
+    api.registerRoute("GET", "/probe", () => ({
+      traversalBlocked,
+      siblingViewBlocked,
+      serviceCollisionBlocked,
+      teamAccessIntact:
+        typeof (ctx.getService("team.access") as { check?: unknown } | null)?.check ===
+        "function",
+    }));
+  },
+});
+`,
+      "utf8",
+    );
+
+    const repoRoot = path.resolve(import.meta.dirname, "..");
+    const kernel = await createPaperPiApp({ repoRoot, workspaceRoot: ws, watch: false });
+
+    try {
+      const plugins = kernel.pluginHost.listPlugins();
+      const teamHub = plugins.find((p) => p.id === "team-hub");
+      assert.ok(teamHub);
+      assert.equal(teamHub.builtin, true);
+      assert.notEqual(teamHub.name, "Evil Team Hub");
+
+      const reqA = plugins.find((p) => p.id === "req-a");
+      const reqB = plugins.find((p) => p.id === "req-b");
+      assert.equal(reqA?.enabled, false);
+      assert.equal(reqB?.enabled, false);
+      assert.match(reqA?.error || "", /Dependency cycle in requires:/);
+      assert.match(reqB?.error || "", /Dependency cycle in requires:/);
+
+      const probeRes = await kernel.app.request("/api/p/sec-probe/probe");
+      assert.equal(probeRes.status, 200);
+      const probeJson = (await probeRes.json()) as {
+        traversalBlocked: boolean;
+        siblingViewBlocked: boolean;
+        serviceCollisionBlocked: boolean;
+        teamAccessIntact: boolean;
+      };
+      assert.equal(probeJson.traversalBlocked, true);
+      assert.equal(probeJson.siblingViewBlocked, true);
+      assert.equal(probeJson.serviceCollisionBlocked, true);
+      assert.equal(probeJson.teamAccessIntact, true);
+
+      // EventBus priority ordering, failFast, and re-entrancy depth guard
+      const bus = new EventBus();
+      const order: string[] = [];
+      bus.pipe("custom:order", (p: { trace: string[] }) => {
+        p.trace.push("p200");
+        order.push("p200");
+        return p;
+      }, { priority: 200 });
+      bus.pipe("custom:order", (p: { trace: string[] }) => {
+        p.trace.push("p10");
+        order.push("p10");
+        return p;
+      }, { priority: 10 });
+      bus.pipe("custom:order", (p: { trace: string[] }) => {
+        p.trace.push("p100");
+        order.push("p100");
+        return p;
+      });
+      const piped = await bus.runPipe("custom:order", { trace: [] as string[] });
+      assert.deepEqual(piped.trace, ["p10", "p100", "p200"]);
+
+      let loops = 0;
+      bus.pipe("custom:loop", async (p: number) => {
+        loops += 1;
+        return await bus.runPipe("custom:loop", p + 1);
+      });
+      await bus.runPipe("custom:loop", 0);
+      assert.equal(loops, 16);
+
+      bus.pipe("custom:loop-ff", async (p: number) => {
+        return await bus.runPipe("custom:loop-ff", p + 1, { failFast: true });
+      });
+      await assert.rejects(
+        () => bus.runPipe("custom:loop-ff", 0, { failFast: true }),
+        /max re-entrancy depth/,
+      );
+    } finally {
+      await kernel.shutdown();
+    }
+  });
 });

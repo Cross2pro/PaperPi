@@ -1,0 +1,18 @@
+#!/usr/bin/env sh
+set -eu
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+cd "$REPO_ROOT"
+
+if ! command -v node >/dev/null 2>&1; then
+  PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+  export PATH
+fi
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "[paperpi:pre-commit] 'node' not found in PATH; cannot run plugin governance checks." >&2
+  exit 1
+fi
+
+node scripts/check-styles.mjs --staged
+exec node scripts/check-plugins.mjs --staged

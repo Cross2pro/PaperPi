@@ -2,10 +2,12 @@
 <html lang="en" data-i18n-title="PaperPi · Version History">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no" />
 <title>PaperPi · Version History</title>
 <script src="/api/surface-i18n.js"></script>
 <script src="/api/surface-theme.js"></script>
+<script src="/api/surface-zoom.js"></script>
+<script src="/api/surface-events.js"></script>
 <style>
   :root {
     --bg-chrome: #F9F8F6;
@@ -1471,23 +1473,17 @@
   });
 
   // Live SSE updates
-  const es = new EventSource("/api/events");
-  es.onmessage = (ev) => {
-    try {
-      const msg = JSON.parse(ev.data);
-      if (
-        msg.type === "version:changed" ||
-        msg.type === "plugins:updated" ||
-        msg.type === "workspace:switched" ||
-        msg.type === "notes:changed" ||
-        (typeof msg.type === "string" && msg.type.startsWith("reader:annotation"))
-      ) {
-        void loadSnapshots();
-      }
-    } catch {
-      // ignore
+  window.PaperPiEvents?.subscribe((msg) => {
+    if (
+      msg.type === "version:changed" ||
+      msg.type === "plugins:updated" ||
+      msg.type === "workspace:switched" ||
+      msg.type === "notes:changed" ||
+      (typeof msg.type === "string" && msg.type.startsWith("reader:annotation"))
+    ) {
+      void loadSnapshots();
     }
-  };
+  });
 
   window.PaperPiI18n?.onChange(() => {
     renderTimeline();

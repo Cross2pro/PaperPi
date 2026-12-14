@@ -10,6 +10,7 @@ import {
   FolderOpen,
   Globe,
   History,
+  Languages,
   Library,
   MoreHorizontal,
   Palette,
@@ -21,6 +22,7 @@ import {
 } from "lucide-react";
 import { useI18n } from "../i18n/I18nContext";
 import { useLayout, type ResolvedMobileNavItem } from "../layout/LayoutContext";
+import { NetworkStatusTag } from "./NetworkStatusTag";
 import type {
   PiStatus,
   RuntimeInfo,
@@ -62,6 +64,8 @@ function MobileNavIcon({
       return <StickyNote className={className} />;
     case "globe":
       return <Globe className={className} />;
+    case "languages":
+      return <Languages className={className} />;
     case "history":
       return <History className={className} />;
     default:
@@ -139,26 +143,29 @@ export function MobileTopBar({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenModels}
-          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 cursor-pointer transition-colors ${
-            piStatus?.ready
-              ? "bg-[#ECFDF3] text-[#166534] border border-[#BBF7D0]"
-              : "bg-[#FEF6E7] text-[#9A5B13] border border-[#F3D9A4]"
-          }`}
-        >
-          <span
-            className={`w-1.5 h-1.5 rounded-full ${
-              piStatus?.ready ? "bg-[#166534]" : "bg-amber-500"
+        <div className="flex items-center gap-1.5 shrink-0">
+          <NetworkStatusTag compact />
+          <button
+            type="button"
+            onClick={onOpenModels}
+            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 cursor-pointer transition-colors ${
+              piStatus?.ready
+                ? "bg-[#ECFDF3] text-[#166534] border border-[#BBF7D0]"
+                : "bg-[#FEF6E7] text-[#9A5B13] border border-[#F3D9A4]"
             }`}
-          />
-          <span>
-            {piStatus?.ready
-              ? t("app.piStatus.active")
-              : t("app.piStatus.noKey")}
-          </span>
-        </button>
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                piStatus?.ready ? "bg-[#166534]" : "bg-amber-500"
+              }`}
+            />
+            <span>
+              {piStatus?.ready
+                ? t("app.piStatus.active")
+                : t("app.piStatus.noKey")}
+            </span>
+          </button>
+        </div>
       </header>
     );
   }

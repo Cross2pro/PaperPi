@@ -232,12 +232,27 @@ export const paperpi = definePaperPiSurface({
           .map((x) => x.data),
       );
 
-    const contributedRules = (c: PluginContext = ctx) =>
-      compileContributedRules(
-        c
-          .getSlotContributions<TeamPermissionContribution>("team.permissions")
-          .map((x) => ({ pluginId: x.pluginId, permission: x.data })),
+    let hasCachedRules = false;
+    let cachedRulesSig = "";
+    let cachedRules: ReturnType<typeof compileContributedRules> = [];
+    const contributedRules = (c: PluginContext = ctx) => {
+      const contribs = c.getSlotContributions<TeamPermissionContribution>("team.permissions");
+      const sig = contribs
+        .map(
+          (x) =>
+            `${x.pluginId}:${x.data.id}:${(x.data.routes || [])
+              .map((r) => `${r.method}:${r.pattern}`)
+              .join(",")}`,
+        )
+        .join("|");
+      if (hasCachedRules && sig === cachedRulesSig) return cachedRules;
+      hasCachedRules = true;
+      cachedRulesSig = sig;
+      cachedRules = compileContributedRules(
+        contribs.map((x) => ({ pluginId: x.pluginId, permission: x.data })),
       );
+      return cachedRules;
+    };
 
     const roleCatalog = (team: TeamConfig | null, c: PluginContext = ctx) =>
       mergeRoleCatalog(
@@ -245,6 +260,7 @@ export const paperpi = definePaperPiSurface({
           .getSlotContributions<TeamRoleTemplate>("team.role-templates")
           .map((x) => x.data),
         team?.customRoles ?? [],
+        declaredPermissions(c),
       );
 
     const grantsForRole = (
@@ -326,18 +342,24 @@ export const paperpi = definePaperPiSurface({
       }
 
       // Identity-provider chain (SSO, API keys, …) may replace the actor.
-      const piped = await ctx.runPipe<TeamResolveActorPayload>("team:resolve-actor", {
-        sessionId,
-        session,
-        headers,
-        actor,
-      });
+      const piped = await ctx.runPipe<TeamResolveActorPayload>(
+        "team:resolve-actor",
+        {
+          sessionId,
+          session,
+          headers,
+          actor,
+        },
+        { failFast: true },
+      );
       const out = piped?.actor ?? actor;
       if (!out.grants || out.grants.length === 0) {
         out.grants = grantsForRole(out.roleId, team);
       }
       return out;
     };
+
+    const ADMIN_CORE_PERMISSIONS = new Set(["host.admin", "team.manage"]);
 
     const check: TeamAccessService["check"] = async (actor, permission, resource) => {
       const base: TeamDecision =
@@ -349,13 +371,27 @@ export const paperpi = definePaperPiSurface({
               source: "role",
             };
       if (actor.kind === "host") return base; // the machine owner can never be locked out
-      const piped = await ctx.runPipe<TeamAuthorizePayload>("team:authorize", {
-        actor,
-        permission,
-        resource,
-        decision: base,
-      });
-      return piped?.decision ?? base;
+      const piped = await ctx.runPipe<TeamAuthorizePayload>(
+        "team:authorize",
+        {
+          actor,
+          permission,
+          resource,
+          decision: base,
+        },
+        { failFast: true },
+      );
+      const decision = piped?.decision ?? base;
+      if (!base.allow && ADMIN_CORE_PERMISSIONS.has(permission) && decision.allow) {
+        return {
+          allow: false,
+          reason:
+            base.reason ||
+            `Permission "${permission}" cannot be granted by policy overrides.`,
+          source: "core-guard",
+        };
+      }
+      return decision;
     };
 
     const actorFromRequest = (req: PluginRouteRequest): Promise<TeamActor> => {

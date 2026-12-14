@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useI18n } from "../i18n/I18nContext";
 import { useTheme } from "../theme/ThemeContext";
+import { useZoomManager, useZoomTakeover } from "../zoom/ZoomContext";
+import { isValidZoomIntent } from "../zoom/zoomManager";
 import type {
   BlockHandoffPayload,
   ReplaceTexRequest,
@@ -8,6 +10,7 @@ import type {
   SemanticFingerprint,
   ThemeContribution,
   WorkspaceBlockContribution,
+  ZoomIntent,
 } from "../types";
 
 interface PluginSurfaceFrameProps {
@@ -36,6 +39,29 @@ export function PluginSurfaceFrame({
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const { locale, activePack, tx } = useI18n();
   const { effectiveTheme, setPreviewTheme } = useTheme();
+  const zoomManager = useZoomManager();
+
+  useZoomTakeover({
+    id: `surface:${block.id}`,
+    target: "surface",
+    priority: 85,
+    modes: [`block:${block.id}`],
+    container: () => iframeRef.current,
+    acceptKeyboard: true,
+    canHandle: (intent) => intent.source !== "iframe",
+    onZoom: (intent: ZoomIntent) => {
+      const win = iframeRef.current?.contentWindow;
+      if (!win) return false;
+      win.postMessage(
+        {
+          type: "paperpi:zoom-command",
+          intent,
+        },
+        window.location.origin,
+      );
+      return true;
+    },
+  });
 
   const sendLocale = useCallback(() => {
     const win = iframeRef.current?.contentWindow;
@@ -99,6 +125,8 @@ export function PluginSurfaceFrame({
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (e.origin !== window.location.origin) return;
+      const win = iframeRef.current?.contentWindow;
+      if (!win || e.source !== win) return;
       const data = e.data as {
         type?: string;
         mode?: string;
@@ -113,10 +141,16 @@ export function PluginSurfaceFrame({
         fingerprint?: SemanticFingerprint;
         navigateToWrite?: boolean;
         theme?: ThemeContribution | null;
+        intent?: unknown;
       } | null;
       if (!data?.type) return;
 
-      if (data.type === "paperpi:locale-ready") {
+      if (data.type === "paperpi:zoom-intent" && isValidZoomIntent(data.intent)) {
+        zoomManager?.dispatch(
+          { ...data.intent, source: "iframe" },
+          { originIframe: iframeRef.current },
+        );
+      } else if (data.type === "paperpi:locale-ready") {
         sendLocale();
       } else if (data.type === "paperpi:theme-ready") {
         sendTheme();
@@ -178,6 +212,7 @@ export function PluginSurfaceFrame({
     sendLocale,
     sendTheme,
     setPreviewTheme,
+    zoomManager,
   ]);
 
   return (
